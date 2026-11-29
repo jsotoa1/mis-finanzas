@@ -1,0 +1,38 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
+
+// BASE_PATH permite publicar en GitHub Pages bajo /cuadra/ sin tocar código.
+const base = process.env.BASE_PATH ?? '/'
+
+export default defineConfig({
+  base,
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['apple-touch-icon.png', 'favicon.png'],
+      manifest: {
+        name: 'Mis Finanzas',
+        short_name: 'Mis Finanzas',
+        description: 'Gastos, tarjetas, deudas, metas y proyectos en un solo lugar.',
+        lang: 'es',
+        start_url: base,
+        scope: base,
+        display: 'standalone',
+        background_color: '#f5f5f7',
+        theme_color: '#2f6fed',
+        icons: [
+          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        navigateFallback: base + 'index.html',
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+      },
+    }),
+  ],
+  server: { port: 5173, host: true },
+})

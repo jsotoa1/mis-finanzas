@@ -1,0 +1,236 @@
+import type { Account, Budget, Category, PaymentPlan, Statement, Transaction, Goal, Valuation, Project } from './types'
+import { addMonthsISO, daysUntil, fmtShort, inPeriod, type Period } from '../lib/dates'
+
+export const notDeleted = <T extends { deleted_at?: string | null }>(r: T) => !r.deleted_at
+
+// ---------- resumen del período ----------
+export interface PeriodSummary {
+  income: number
+  expense: number
+  saving: number // transferencias hacia cuentas de inversión / metas
+  cardPayments: number // transferencias hacia tarjetas
+  net: number // income - expense
+  byCategory: Map<string, number> // gasto por categoría
+}
+
+export function summarize(txs: Transaction[], p: Period, accounts: Account[], categories: Category[] = []): PeriodSummary {
+  const acc = new Map(accounts.map((a) => [a.id, a]))
+  const savingCats = new Set(categories.filter((c) => c.kind === 'saving').map((c) => c.id))
+  const s: PeriodSummary = { income: 0, expense: 0, saving: 0, cardPayments: 0, net: 0, byCategory: new Map() }
+  for (const t of txs) {
+    if (t.deleted_at || !inPeriod(t.date, p) || t.project_id) continue
+    if (t.kind === 'income') s.income += t.amount_cents
+    else if (t.kind === 'expense' && t.category_id && savingCats.has(t.category_id)) s.saving += t.amount_cents
+    else if (t.kind === 'expense') {
+      s.expense += t.amount_cents
+      const k = t.category_id ?? '_none'
+      s.byCategory.set(k, (s.byCategory.get(k) ?? 0) + t.amount_cents)
+    } else if (t.kind === 'transfer') {
+      const to = t.to_account_id ? acc.get(t.to_account_id) : undefined
+      if (to?.type === 'credit_card' || to?.type === 'loan') s.cardPayments += t.amount_cents
+      if (to?.type === 'investment') s.saving += t.amount_cents
+    }
+  }
+  s.net = s.income - s.expense
+  return s
+}
+
+// ---------- presupuestos ----------
+export interface BudgetStatus {
+  category: Category
+  budget: number
+  spent: number
+  remaining: number
+  ratio: number
+  level: 'ok' | 'warn' | 'over' | 'none'
+}
+
+/** Presupuesto vigente de una categoría en la fecha dada (el más reciente cuyo effective_from <= fecha). */
+export function budgetFor(budgets: Budget[], categoryId: string, date: string): Budget | undefined {
+  let best: Budget | undefined
+  for (const b of budgets) {
+    if (b.deleted_at || b.category_id !== categoryId) continue
+    if (b.effective_from > date) continue
+    if (b.effective_to && b.effective_to < date) continue
+    if (!best || b.effective_from > best.effective_from) best = b
+  }
+  return best
+}
+
+export function budgetStatuses(categories: Category[], budgets: Budget[], summary: PeriodSummary, p: Period, threshold = 0.8): BudgetStatus[] {
+  const out: BudgetStatus[] = []
+  for (const c of categories) {
+    if (c.deleted_at || c.archived || c.kind !== 'expense') continue
+    const b = budgetFor(budgets, c.id, p.end)
+    const budget = b?.amount_cents ?? 0
+    const spent = summary.byCategory.get(c.id) ?? 0
+    const ratio = budget ? spent / budget : spent > 0 ? 1 : 0
+    let level: BudgetStatus['level'] = 'none'
+    if (budget || spent) level = ratio > 1 ? 'over' : ratio >= threshold ? 'warn' : 'ok'
+    out.push({ category: c, budget, spent, remaining: budget - spent, ratio, level })
+  }
+  return out.sort((a, b) => a.category.sort - b.category.sort)
+}
+
+// ---------- cuentas y saldos ----------
+export function accountBalance(a: Account, txs: Transaction[]): number {
+  let bal = a.opening_balance_cents
+  for (const t of txs) {
+    if (t.deleted_at) continue
+    if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
+    else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
+    else if (t.kind === 'transfer') {
+      if (t.account_id === a.id) bal -= t.amount_cents
+      if (t.to_account_id === a.id) bal += t.amount_cents
+    }
+  }
+  return bal
+}
+
+// ---------- tarjetas: estado del último corte ----------
+export interface StatementStatus {
+  account: Account
+  statement?: Statement
+  paid: number
+  remaining: number
+  newCharges: number
+  daysLeft: number | null
+  level: 'ok' | 'soon' | 'late' | 'none'
+}
+
+export function statementStatus(account: Account, statements: Statement[], txs: Transaction[], soonDays = 7): StatementStatus {
+  const st = statements
+    .filter((s) => !s.deleted_at && s.account_id === account.id)
+    .sort((a, b) => (a.cut_date < b.cut_date ? 1 : -1))[0]
+  if (!st) return { account, paid: 0, remaining: 0, newCharges: 0, daysLeft: null, level: 'none' }
+  let paid = 0
+  let newCharges = 0
+  for (const t of txs) {
+    if (t.deleted_at || t.date <= st.cut_date) continue
+    if (t.kind === 'transfer' && t.to_account_id === account.id) paid += t.amount_cents
+    if (t.kind === 'expense' && t.account_id === account.id) newCharges += t.amount_cents
+  }
+  const remaining = Math.max(0, st.total_due_cents - paid)
+  const daysLeft = daysUntil(st.due_date)
+  let level: StatementStatus['level'] = 'ok'
+  if (remaining > 0) level = daysLeft < 0 ? 'late' : daysLeft <= soonDays ? 'soon' : 'ok'
+  return { account, statement: st, paid, remaining, newCharges, daysLeft, level }
+}
+
+// ---------- planes de pago ----------
+export interface PlanStatus {
+  plan: PaymentPlan
+  paid: number
+  remaining: number
+  remainingCents: number
+  nextDue: string | null
+  lastDue: string
+  progress: number
+}
+
+export function planStatus(plan: PaymentPlan, txs: Transaction[]): PlanStatus {
+  const inApp = txs.filter((t) => !t.deleted_at && t.plan_id === plan.id).length
+  const paid = Math.min(plan.total_installments, plan.paid_before + inApp)
+  const remaining = plan.total_installments - paid
+  return {
+    plan,
+    paid,
+    remaining,
+    remainingCents: remaining * plan.installment_cents,
+    nextDue: remaining > 0 ? addMonthsISO(plan.first_due, paid) : null,
+    lastDue: addMonthsISO(plan.first_due, plan.total_installments - 1),
+    progress: plan.total_installments ? paid / plan.total_installments : 1,
+  }
+}
+
+// ---------- metas ----------
+export function goalProgress(goal: Goal, txs: Transaction[]): { saved: number; ratio: number } {
+  let saved = 0
+  for (const t of txs) {
+    if (t.deleted_at) continue
+    if (goal.account_id && t.to_account_id === goal.account_id) saved += t.amount_cents
+    if (goal.account_id && t.account_id === goal.account_id && t.kind !== 'income') saved -= t.amount_cents
+    if (!goal.account_id && goal.category_id && t.category_id === goal.category_id) saved += t.amount_cents
+  }
+  return { saved, ratio: goal.target_cents ? saved / goal.target_cents : 0 }
+}
+
+// ---------- alertas ----------
+export interface Alert {
+  id: string
+  level: 'info' | 'warn' | 'danger'
+  text: string
+  action?: { label: string; to: string }
+}
+
+export function buildAlerts(budgets: BudgetStatus[], cards: StatementStatus[], plans: PlanStatus[], fmt: (c: number) => string): Alert[] {
+  const out: Alert[] = []
+  for (const c of cards) {
+    if (!c.statement) continue
+    const due = fmtShort(c.statement.due_date)
+    if (c.level === 'late') out.push({ id: `card-${c.account.id}`, level: 'danger', text: `El pago de ${c.account.name} venció el ${due}. Debes ${fmt(c.remaining)}. Págalo hoy para que no cobren intereses.`, action: { label: 'Pagar', to: '/cuentas' } })
+    else if (c.level === 'soon') out.push({ id: `card-${c.account.id}`, level: 'warn', text: `${c.account.name}: te faltan ${fmt(c.remaining)} por pagar antes del ${due} (${c.daysLeft === 0 ? 'hoy' : c.daysLeft === 1 ? 'mañana' : `en ${c.daysLeft} días`}).`, action: { label: 'Pagar', to: '/cuentas' } })
+  }
+  for (const p of plans) {
+    if (!p.nextDue) continue
+    const d = daysUntil(p.nextDue)
+    if (d >= 0 && d <= 3) out.push({ id: `plan-${p.plan.id}`, level: 'info', text: `${d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : `El ${fmtShort(p.nextDue)}`} toca la cuota ${p.paid + 1} de ${p.plan.total_installments} de ${p.plan.name}: ${fmt(p.plan.installment_cents)}.`, action: { label: 'Registrar', to: '/deudas' } })
+  }
+  const over = budgets.filter((b) => b.level === 'over' && b.budget > 0).sort((a, b) => a.remaining - b.remaining)
+  for (const b of over.slice(0, 3)) out.push({ id: `b-${b.category.id}`, level: 'danger', text: `En ${b.category.name} ya gastaste ${fmt(-b.remaining)} más de lo que habías planeado (${fmt(b.spent)} de ${fmt(b.budget)}).`, action: { label: 'Ver', to: '/movimientos' } })
+  if (over.length > 3) out.push({ id: 'b-more', level: 'danger', text: `Otras ${over.length - 3} categorías también pasaron lo planeado.` })
+  const warn = budgets.filter((b) => b.level === 'warn' && b.budget > 0).sort((a, b) => b.ratio - a.ratio)
+  for (const b of warn.slice(0, 2)) out.push({ id: `b-${b.category.id}`, level: 'warn', text: `En ${b.category.name} te quedan ${fmt(b.remaining)} para lo que resta del período (llevas ${Math.round(b.ratio * 100)} %).` })
+  const rank = { danger: 0, warn: 1, info: 2 }
+  return out.sort((a, b) => rank[a.level] - rank[b.level])
+}
+
+// ---------- inversiones ----------
+export interface InvestmentStatus {
+  account: Account
+  contributed: number   // aportes netos (entradas - retiros)
+  value: number         // último valor registrado, o lo aportado si no hay
+  lastValuation?: Valuation
+  gain: number
+  gainPct: number
+}
+
+export function investmentStatus(account: Account, txs: Transaction[], vals: Valuation[]): InvestmentStatus {
+  let contributed = account.opening_balance_cents
+  for (const t of txs) {
+    if (t.deleted_at) continue
+    if (t.to_account_id === account.id && t.kind === 'transfer') contributed += t.amount_cents
+    if (t.account_id === account.id && t.kind === 'income') contributed += t.amount_cents
+    if (t.account_id === account.id && t.kind !== 'income') contributed -= t.amount_cents
+  }
+  const last = vals.filter((v) => !v.deleted_at && v.account_id === account.id).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  const value = last ? last.value_cents : contributed
+  const gain = value - contributed
+  return { account, contributed, value, lastValuation: last, gain, gainPct: contributed ? gain / contributed : 0 }
+}
+
+// ---------- proyectos ----------
+export interface ProjectStatus {
+  project: Project
+  invested: number    // gastos y aportes del proyecto
+  returned: number    // ingresos y retiros del proyecto
+  value: number       // última valoración; si no hay: negocio = 0, bien/fondo = invertido - retirado
+  lastValuation?: Valuation
+  result: number      // value + returned - invested
+  resultPct: number
+  count: number
+}
+
+export function projectStatus(project: Project, txs: Transaction[], vals: Valuation[]): ProjectStatus {
+  let invested = 0, returned = 0, count = 0
+  for (const t of txs) {
+    if (t.deleted_at || t.project_id !== project.id) continue
+    count++
+    if (t.kind === 'expense') invested += t.amount_cents
+    else if (t.kind === 'income') returned += t.amount_cents
+  }
+  const last = vals.filter((v) => !v.deleted_at && v.project_id === project.id).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  const value = last ? last.value_cents : project.kind === 'business' ? 0 : Math.max(0, invested - returned)
+  const result = value + returned - invested
+  return { project, invested, returned, value, lastValuation: last, result, resultPct: invested ? result / invested : 0, count }
+}
