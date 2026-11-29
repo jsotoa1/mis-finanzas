@@ -50,7 +50,7 @@ create table public.invitations (
   workspace_id uuid not null references public.workspaces(id) on delete cascade,
   email text not null,
   role text not null default 'editor' check (role in ('editor','viewer')),
-  token text not null unique default encode(gen_random_bytes(16), 'hex'),
+  token text not null unique default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
   invited_by uuid not null default auth.uid(),
   accepted_at timestamptz,
   created_at timestamptz not null default now()
