@@ -1,16 +1,20 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '../lib/db'
+import { db, kvGet, kvSet } from '../lib/db'
 import { createLocalWorkspace, getCurrentWorkspaceId, setCurrentWorkspaceId } from '../lib/repo'
-import { startAutoSync } from '../lib/sync'
+import { startAutoSync, syncNow } from '../lib/sync'
 import { supabase, cloudEnabled } from '../lib/supabase'
 import { formatMoney } from '../lib/money'
 import { periodFor, type Period } from '../lib/dates'
 import type { Account, Budget, Category, Goal, PaymentPlan, Project, Statement, Transaction, Valuation, Workspace } from '../domain/types'
 import { notDeleted } from '../domain/calc'
 
+export type AuthState = 'loading' | 'anonymous' | 'signed_in'
+
 interface Store {
   ready: boolean
+  auth: AuthState
+  localMode: boolean
   ws: Workspace | null
   user: { id: string; email?: string } | null
   categories: Category[]
@@ -26,6 +30,8 @@ interface Store {
   setPeriod: (p: Period) => void
   fmt: (cents: number, opts?: { compact?: boolean; sign?: boolean }) => string
   switchWorkspace: (id: string) => Promise<void>
+  useLocal: () => Promise<void>
+  signOut: () => Promise<void>
 }
 
 const Ctx = createContext<Store | null>(null)
@@ -33,33 +39,91 @@ const Ctx = createContext<Store | null>(null)
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [wsId, setWsId] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const [auth, setAuth] = useState<AuthState>(cloudEnabled ? 'loading' : 'anonymous')
+  const [localMode, setLocalMode] = useState(false)
   const [user, setUser] = useState<Store['user']>(null)
 
-  // arranque: espacio actual o crear uno local con los datos de ejemplo
+  // Modo local: sin cuenta, todo vive en este dispositivo
+  const useLocal = useCallback(async () => {
+    await kvSet('localMode', true)
+    setLocalMode(true)
+    let id = await kvGet<string | null>('localWorkspace', null)
+    if (!id || !(await db.workspaces.get(id))) {
+      const ws = await createLocalWorkspace('Mis finanzas')
+      id = ws.id
+      await kvSet('localWorkspace', id)
+    }
+    await setCurrentWorkspaceId(id)
+    setWsId(id)
+    setReady(true)
+  }, [])
+
+  // Con cuenta: elegir el espacio en la nube (el guardado, el del perfil o el primero) y sincronizar
+  const enterCloud = useCallback(async (userId: string) => {
+    if (!supabase) return
+    const { data: wss } = await supabase.from('workspaces').select('*')
+    let list = (wss ?? []) as Workspace[]
+    if (list.length === 0) {
+      const { data: newId } = await supabase.rpc('bootstrap_workspace', { p_name: 'Mis finanzas' })
+      const { data: again } = await supabase.from('workspaces').select('*')
+      list = (again ?? []) as Workspace[]
+      if (!list.length && newId) list = [{ id: newId as string, name: 'Mis finanzas', currency: 'GTQ', locale: 'es-GT', week_start: 1, period_mode: 'month', period_start_day: 1, settings: {}, created_by: userId, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }]
+    }
+    await db.workspaces.bulkPut(list)
+    const saved = await getCurrentWorkspaceId()
+    const { data: prof } = await supabase.from('profiles').select('default_workspace_id').eq('id', userId).maybeSingle()
+    const pick = list.find((w) => w.id === saved) ?? list.find((w) => w.id === prof?.default_workspace_id) ?? list[0]
+    await setCurrentWorkspaceId(pick.id)
+    await kvSet('localMode', false)
+    setLocalMode(false)
+    setWsId(pick.id)
+    setReady(true)
+    void syncNow(pick.id)
+  }, [])
+
+  // Arranque
   useEffect(() => {
     void (async () => {
-      let id = await getCurrentWorkspaceId()
-      if (!id) {
-        const ws = await createLocalWorkspace('Mis finanzas')
-        id = ws.id
+      if (!cloudEnabled) { await useLocal(); return }
+      const { data } = await supabase!.auth.getSession()
+      if (data.session?.user) {
+        setUser({ id: data.session.user.id, email: data.session.user.email })
+        setAuth('signed_in')
+        await enterCloud(data.session.user.id)
+      } else {
+        setAuth('anonymous')
+        if (await kvGet('localMode', false)) await useLocal()
       }
-      setWsId(id)
-      setReady(true)
     })()
-  }, [])
+  }, [enterCloud, useLocal])
 
-  // sesión de nube (opcional)
+  // Cambios de sesión (login, logout, confirmación por correo)
   useEffect(() => {
     if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null))
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ? { id: s.user.id, email: s.user.email } : null))
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (s?.user) {
+        setUser({ id: s.user.id, email: s.user.email })
+        setAuth('signed_in')
+        if (event === 'SIGNED_IN') void enterCloud(s.user.id)
+      } else {
+        setUser(null)
+        setAuth('anonymous')
+        if (event === 'SIGNED_OUT') { setReady(false); setWsId(null) }
+      }
+    })
     return () => sub.subscription.unsubscribe()
-  }, [])
+  }, [enterCloud])
 
   useEffect(() => {
-    if (!cloudEnabled || !wsId || !user) return
+    if (!cloudEnabled || !wsId || !user || localMode) return
     return startAutoSync(() => wsId)
-  }, [wsId, user])
+  }, [wsId, user, localMode])
+
+  const signOut = useCallback(async () => {
+    await supabase?.auth.signOut()
+    await kvSet('localMode', false)
+    setLocalMode(false)
+  }, [])
 
   const ws = useLiveQuery(() => (wsId ? db.workspaces.get(wsId) : undefined), [wsId]) ?? null
   const categories = useLiveQuery(() => (wsId ? db.categories.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
@@ -77,7 +141,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => { setPeriod(periodFor(new Date(), wsCfg)) }, [ws?.period_mode, ws?.period_start_day]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const value = useMemo<Store>(() => ({
-    ready, ws, user,
+    ready, auth, localMode, ws, user,
     categories: categories.filter(notDeleted).sort((a, b) => a.sort - b.sort),
     accounts: accounts.filter(notDeleted).sort((a, b) => a.sort - b.sort),
     transactions: transactions.filter(notDeleted).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.created_at < b.created_at ? 1 : -1)),
@@ -90,7 +154,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     period, setPeriod,
     fmt: (c, o) => formatMoney(c, ws?.currency ?? 'GTQ', ws?.locale ?? 'es-GT', o),
     switchWorkspace: async (id) => { await setCurrentWorkspaceId(id); setWsId(id) },
-  }), [ready, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, period])
+    useLocal, signOut,
+  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, period, useLocal, signOut])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

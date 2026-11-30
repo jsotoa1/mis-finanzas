@@ -8,6 +8,8 @@ import { Cuentas } from './features/cuentas/Cuentas'
 import { Deudas } from './features/deudas/Deudas'
 import { Ajustes } from './features/ajustes/Ajustes'
 import { Icon } from './ui/components'
+import { AuthScreen } from './features/auth/Auth'
+import { cloudEnabled } from './lib/supabase'
 
 const tabs = [
   { to: '/', label: 'Resumen', icon: 'chart' },
@@ -18,9 +20,11 @@ const tabs = [
 ] as const
 
 export default function App() {
-  const { ready, ws } = useStore()
+  const { ready, ws, auth, localMode, useLocal } = useStore()
   const [adding, setAdding] = useState(false)
   const loc = useLocation()
+  if (cloudEnabled && auth === 'loading') return <div className="splash">Mis Finanzas</div>
+  if (cloudEnabled && auth === 'anonymous' && !localMode) return <AuthScreen onLocal={() => void useLocal()} />
   if (!ready || !ws) return <div className="splash">Mis Finanzas</div>
   const showFab = loc.pathname === '/' || loc.pathname.startsWith('/movimientos')
   return (

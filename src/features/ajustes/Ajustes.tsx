@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { kvGet, kvSet } from '../../lib/db'
+import { db, kvGet, kvSet } from '../../lib/db'
 import { Link, Route, Routes } from 'react-router-dom'
 import { useStore } from '../../app/store'
 import { budgetFor } from '../../domain/calc'
@@ -31,7 +31,7 @@ function Menu() {
     { to: 'perfil', icon: 'user', t: 'Mi perfil', d: s.user?.email ?? '' },
     { to: 'presupuestos', icon: 'tag', t: 'Categorías y presupuesto', d: `${s.categories.length} categorías` },
     { to: 'espacio', icon: 'home', t: 'Espacio', d: `${s.ws?.name} · ${s.ws?.currency}` },
-    { to: 'nube', icon: 'cloud', t: 'Cuenta y sincronización', d: cloudEnabled ? (s.user ? 'Conectado' : 'Sin sesión') : 'Solo en este dispositivo' },
+    { to: 'nube', icon: 'cloud', t: 'Cuenta y sincronización', d: cloudEnabled ? (s.user ? s.user.email ?? 'Conectado' : 'Sin cuenta') : 'Solo en este dispositivo' },
     { to: 'datos', icon: 'download', t: 'Datos y respaldo', d: '' },
   ]
   return (
@@ -192,36 +192,33 @@ function Datos() {
 function Nube() {
   const s = useStore()
   const [st, setSt] = useState<SyncState>({ status: 'disabled', pending: 0 })
-  const [email, setEmail] = useState('')
-  const [pass, setPass] = useState('')
   const [msg, setMsg] = useState('')
+  const [localCount, setLocalCount] = useState(0)
+  const [localId, setLocalId] = useState<string | null>(null)
   useEffect(() => { const off = onSync(setSt); return () => { off() } }, [])
+  useEffect(() => {
+    void (async () => {
+      const id = await kvGet<string | null>('localWorkspace', null)
+      if (!id || id === s.ws?.id) return
+      setLocalId(id)
+      setLocalCount(await db.transactions.where('workspace_id').equals(id).count())
+    })()
+  }, [s.ws?.id])
   if (!cloudEnabled) {
     return (
       <>
         <Back title="Cuenta y sincronización" />
-        <div className="card">
-          <p className="muted">Solo en este dispositivo. La sincronización se activa al publicar la app.</p>
-        </div>
+        <div className="card"><p className="muted">Solo en este dispositivo. La sincronización se activa al publicar la app.</p></div>
       </>
     )
   }
-  const login = async (signup: boolean) => {
-    setMsg('')
-    const fn = signup ? supabase!.auth.signUp({ email, password: pass }) : supabase!.auth.signInWithPassword({ email, password: pass })
-    const { error } = await fn
-    if (error) return setMsg(error.message)
-    if (signup) setMsg('Revisa tu correo para confirmar la cuenta.')
-  }
-  const connectWorkspace = async () => {
-    setMsg('Creando espacio en la nube…')
-    const { data, error } = await supabase!.rpc('bootstrap_workspace', { p_name: s.ws!.name })
-    if (error) return setMsg(error.message)
-    const cloudId = data as string
-    await migrateLocalToCloud(s.ws!.id, cloudId)
-    await s.switchWorkspace(cloudId)
-    await syncNow(cloudId)
-    setMsg('Listo: tus datos ya están en la nube.')
+  const uploadLocal = async () => {
+    if (!localId || !s.ws) return
+    setMsg('Subiendo…')
+    await migrateLocalToCloud(localId, s.ws.id)
+    await syncNow(s.ws.id)
+    setLocalCount(0)
+    setMsg('Listo: tus datos locales ya están en la nube.')
   }
   return (
     <>
@@ -229,19 +226,21 @@ function Nube() {
       <div className="card">
         {s.user ? (
           <>
-            <p><strong>{s.user.email}</strong></p>
-            <p className="muted">Estado: {st.status === 'syncing' ? 'sincronizando…' : st.status === 'error' ? `error: ${st.error}` : st.status === 'offline' ? 'sin conexión' : 'al día'} · pendientes: {st.pending}</p>
-            <div className="btn-row mt">
-              <button className="btn" onClick={() => syncNow(s.ws!.id)}>Sincronizar ahora</button>
-              <button className="btn" onClick={() => supabase!.auth.signOut()}>Cerrar sesión</button>
+            <div className="row" style={{ paddingTop: 0 }}>
+              <Badge icon="user" tone="accent" />
+              <div className="grow"><div className="t">{s.user.email}</div><div className="s">{st.status === 'syncing' ? 'Sincronizando…' : st.status === 'error' ? `Error: ${st.error}` : st.status === 'offline' ? 'Sin conexión' : st.pending ? `${st.pending} cambios por subir` : 'Todo sincronizado'}</div></div>
             </div>
-            {s.ws && !s.ws.created_by && <button className="btn primary block mt" onClick={connectWorkspace}>Subir este espacio a la nube</button>}
+            <div className="actions mt">
+              <IconButton icon="refresh" label="Sincronizar ahora" onClick={() => syncNow(s.ws!.id)} />
+              <span className="spacer" />
+              <IconButton icon="x" label="Cerrar sesión" text onClick={() => s.signOut()} />
+            </div>
+            {localCount > 0 && <button className="btn primary block mt" onClick={uploadLocal}>Subir {localCount} movimientos guardados en este dispositivo</button>}
           </>
         ) : (
           <>
-            <Field label="Correo"><input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-            <Field label="Contraseña"><input className="input" type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} /></Field>
-            <div className="btn-row"><button className="btn" onClick={() => login(true)}>Crear cuenta</button><button className="btn primary" onClick={() => login(false)}>Entrar</button></div>
+            <p className="muted">Estás usando la app sin cuenta, solo en este dispositivo.</p>
+            <button className="btn primary block mt" onClick={() => s.signOut()}>Entrar o crear cuenta</button>
           </>
         )}
         {msg && <p className="muted mt">{msg}</p>}
