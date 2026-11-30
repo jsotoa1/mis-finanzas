@@ -20,11 +20,11 @@ const tabs = [
 ] as const
 
 export default function App() {
-  const { ready, ws, auth, localMode, useLocal } = useStore()
+  const { ready, ws, auth } = useStore()
   const [adding, setAdding] = useState(false)
   const loc = useLocation()
   if (cloudEnabled && auth === 'loading') return <div className="splash">Mis Finanzas</div>
-  if (cloudEnabled && auth === 'anonymous' && !localMode) return <AuthScreen onLocal={() => void useLocal()} />
+  if (cloudEnabled && auth !== 'signed_in') return <AuthScreen />
   if (!ready || !ws) return <div className="splash">Mis Finanzas</div>
   const showFab = loc.pathname === '/' || loc.pathname.startsWith('/movimientos')
   return (

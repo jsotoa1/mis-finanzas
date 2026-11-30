@@ -92,7 +92,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await enterCloud(data.session.user.id)
       } else {
         setAuth('anonymous')
-        if (await kvGet('localMode', false)) await useLocal()
       }
     })()
   }, [enterCloud, useLocal])
@@ -119,10 +118,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return startAutoSync(() => wsId)
   }, [wsId, user, localMode])
 
+  // Cerrar sesión: sale de la cuenta y borra la copia local para no dejar datos en el dispositivo
   const signOut = useCallback(async () => {
     await supabase?.auth.signOut()
-    await kvSet('localMode', false)
-    setLocalMode(false)
+    await db.delete()
+    location.replace(import.meta.env.BASE_URL)
   }, [])
 
   const ws = useLiveQuery(() => (wsId ? db.workspaces.get(wsId) : undefined), [wsId]) ?? null

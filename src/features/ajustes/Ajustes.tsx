@@ -237,12 +237,7 @@ function Nube() {
             </div>
             {localCount > 0 && <button className="btn primary block mt" onClick={uploadLocal}>Subir {localCount} movimientos guardados en este dispositivo</button>}
           </>
-        ) : (
-          <>
-            <p className="muted">Estás usando la app sin cuenta, solo en este dispositivo.</p>
-            <button className="btn primary block mt" onClick={() => s.signOut()}>Entrar o crear cuenta</button>
-          </>
-        )}
+        ) : null}
         {msg && <p className="muted mt">{msg}</p>}
       </div>
     </>
