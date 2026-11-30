@@ -9,6 +9,9 @@ import { todayISO } from '../../lib/dates'
 import { cloudEnabled, supabase } from '../../lib/supabase'
 import { onSync, syncNow, migrateLocalToCloud, type SyncState } from '../../lib/sync'
 import { seedNoviembre2026, hasSeed } from '../../lib/seed'
+import { pushState, enablePush, disablePush, sendTestPush, runChecksNow, type PushState } from '../../lib/push'
+import type { ReminderRule } from '../../domain/types'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { Badge, Field, Icon, IconButton, IconPicker, Picker, Sheet } from '../../ui/components'
 import type { Budget, Category, CategoryKind } from '../../domain/types'
 
@@ -21,6 +24,7 @@ export function Ajustes() {
       <Route path="datos" element={<Datos />} />
       <Route path="nube" element={<Nube />} />
       <Route path="perfil" element={<Perfil />} />
+      <Route path="notificaciones" element={<Notificaciones />} />
     </Routes>
   )
 }
@@ -31,6 +35,7 @@ function Menu() {
     { to: 'perfil', icon: 'user', t: 'Mi perfil', d: s.user?.email ?? '' },
     { to: 'presupuestos', icon: 'tag', t: 'Categorías y presupuesto', d: `${s.categories.length} categorías` },
     { to: 'espacio', icon: 'home', t: 'Espacio', d: `${s.ws?.name} · ${s.ws?.currency}` },
+    { to: 'notificaciones', icon: 'bell', t: 'Notificaciones', d: 'Avisos en este dispositivo' },
     { to: 'nube', icon: 'cloud', t: 'Cuenta y sincronización', d: cloudEnabled ? (s.user ? s.user.email ?? 'Conectado' : 'Sin cuenta') : 'Solo en este dispositivo' },
     { to: 'datos', icon: 'download', t: 'Datos y respaldo', d: '' },
   ]
@@ -288,6 +293,74 @@ function Perfil() {
           <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
         </div>
       )}
+    </>
+  )
+}
+
+const RULE_LABEL: Record<string, { t: string; d: (p: Record<string, unknown>) => string }> = {
+  statement_due: { t: 'Pago de tarjeta', d: (p) => `${p.days_before ?? 3} días antes de la fecha límite` },
+  plan_due: { t: 'Cuota de plan', d: (p) => `${p.days_before ?? 2} días antes` },
+  budget_threshold: { t: 'Presupuesto superado', d: () => 'Cuando una categoría pasa su monto' },
+  weekly_report: { t: 'Resumen semanal', d: (p) => `${['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][Number(p.weekday ?? 0)]} ${String(p.hour ?? 19).padStart(2, '0')}:${String(p.minute ?? 0).padStart(2, '0')}` },
+  recurring_due: { t: 'Recurrencia', d: () => 'Cuando toca un pago fijo' },
+  custom: { t: 'Personalizado', d: () => '' },
+}
+
+function Notificaciones() {
+  const s = useStore()
+  const [state, setState] = useState<PushState>('off')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const rules = useLiveQuery(() => (s.ws ? db.reminder_rules.where('workspace_id').equals(s.ws.id).toArray() : []), [s.ws?.id]) ?? []
+  useEffect(() => { void pushState().then(setState) }, [])
+  const toggle = async () => {
+    setBusy(true); setMsg('')
+    try { setState(state === 'on' ? await disablePush() : await enablePush()) } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
+  }
+  const toggleRule = async (r: ReminderRule) => {
+    const channels = r.channels.includes('push') ? r.channels.filter((c) => c !== 'push') : [...r.channels, 'push' as const]
+    await upsert<ReminderRule>('reminder_rules', { ...r, channels })
+  }
+  const setDays = async (r: ReminderRule, days: number) => upsert<ReminderRule>('reminder_rules', { ...r, params: { ...r.params, days_before: days } })
+  const label = state === 'on' ? 'Activadas en este dispositivo' : state === 'denied' ? 'Bloqueadas en Ajustes del sistema' : state === 'needs_install' ? 'Agrega la app a la pantalla de inicio' : state === 'unsupported' ? 'No disponibles en este navegador' : 'Desactivadas'
+  return (
+    <>
+      <Back title="Notificaciones" />
+      <div className="card">
+        <div className="row" style={{ paddingTop: 0 }}>
+          <Badge icon="bell" tone={state === 'on' ? 'ok' : 'neutral'} />
+          <div className="grow"><div className="t">Este dispositivo</div><div className="s">{label}</div></div>
+          {(state === 'on' || state === 'off') && <button className="btn sm" disabled={busy} onClick={toggle}>{state === 'on' ? 'Apagar' : 'Activar'}</button>}
+        </div>
+        {state === 'needs_install' && <p className="muted mt">En iPhone: Safari → Compartir → "Agregar a pantalla de inicio", y abre la app desde el icono.</p>}
+        {state === 'on' && (
+          <div className="actions mt">
+            <IconButton icon="bell" label="Enviar prueba" text onClick={async () => setMsg(await sendTestPush())} />
+            <IconButton icon="refresh" label="Revisar ahora" text onClick={async () => setMsg(await runChecksNow(s.ws!.id))} />
+          </div>
+        )}
+        {msg && <p className="muted mt">{msg}</p>}
+      </div>
+      <div className="card mt">
+        {rules.filter((r) => !r.deleted_at).map((r) => {
+          const meta = RULE_LABEL[r.type] ?? RULE_LABEL.custom
+          const on = r.channels.includes('push')
+          return (
+            <div key={r.id} className="row">
+              <div className="grow">
+                <div className="t">{meta.t}</div>
+                <div className="s">{meta.d(r.params)}</div>
+                {(r.type === 'statement_due' || r.type === 'plan_due') && on && (
+                  <div className="seg mt" style={{ marginTop: 6 }}>
+                    {[1, 2, 3, 5, 7].map((d) => <button key={d} className={Number(r.params.days_before ?? (r.type === 'statement_due' ? 3 : 2)) === d ? 'on' : ''} onClick={() => setDays(r, d)}>{d} d</button>)}
+                  </div>
+                )}
+              </div>
+              <button className={'btn sm' + (on ? ' primary' : '')} onClick={() => toggleRule(r)}>{on ? 'Sí' : 'No'}</button>
+            </div>
+          )
+        })}
+      </div>
     </>
   )
 }

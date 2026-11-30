@@ -1,0 +1,181 @@
+// Edge Function: notify
+// - GET  /notify            → { public_key } (clave VAPID pública para suscribirse)
+// - POST /notify {action:"test"}  con Authorization: Bearer <jwt del usuario> → envía una notificación de prueba
+// - POST /notify {source:"cron"}  con x-cron-key → revisa todos los espacios y envía lo que toque:
+//     · tarjeta: faltan N días para la fecha límite y aún hay saldo por pagar
+//     · cuota de plan: vence en N días
+//     · presupuesto: una categoría superó su monto en el período actual
+//     · reporte semanal: domingo a la hora configurada
+
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import webpush from 'npm:web-push@3'
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+const VAPID_PUBLIC = Deno.env.get('VAPID_PUBLIC_KEY')!
+webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') ?? 'mailto:admin@example.com', VAPID_PUBLIC, Deno.env.get('VAPID_PRIVATE_KEY')!)
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-cron-key' } })
+const fmtQ = (cents: number) => 'Q ' + (cents / 100).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+interface Sub { id: string; user_id: string; endpoint: string; keys: { p256dh: string; auth: string } }
+
+async function sendTo(userId: string, title: string, body: string, data: Record<string, unknown> = {}) {
+  const { data: subs } = await admin.from('push_subscriptions').select('id,user_id,endpoint,keys').eq('user_id', userId)
+  let ok = 0
+  for (const s of (subs ?? []) as Sub[]) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, data }), { TTL: 60 * 60 * 12 })
+      ok++
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode
+      if (code === 404 || code === 410) await admin.from('push_subscriptions').delete().eq('id', s.id) // suscripción muerta
+      else console.error('push error', code, (e as Error).message)
+    }
+  }
+  return ok
+}
+
+/** Envía una vez por día por (usuario, tipo, referencia). */
+async function once(workspaceId: string, userId: string, kind: string, ref: string, today: string, title: string, body: string, data: Record<string, unknown> = {}) {
+  const { error } = await admin.from('notification_log').insert({ workspace_id: workspaceId, user_id: userId, kind, ref, sent_on: today, payload: { title, body } })
+  if (error) return 0 // ya enviado hoy
+  return sendTo(userId, title, body, data)
+}
+
+function localParts(tz: string) {
+  const now = new Date()
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false })
+  const p = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]))
+  const today = `${p.year}-${p.month}-${p.day}`
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)
+  return { today, hour: Number(p.hour), weekday: wd }
+}
+const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+const addMonths = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10) }
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
+
+async function runForWorkspace(ws: { id: string; name: string; timezone: string; period_mode: string; period_start_day: number }) {
+  const tz = ws.timezone || 'America/Guatemala'
+  const { today, hour, weekday } = localParts(tz)
+  const [{ data: members }, { data: rules }, { data: accounts }, { data: statements }, { data: plans }, { data: cats }, { data: budgets }] = await Promise.all([
+    admin.from('workspace_members').select('user_id').eq('workspace_id', ws.id),
+    admin.from('reminder_rules').select('type,params,channels,active').eq('workspace_id', ws.id).is('deleted_at', null),
+    admin.from('accounts').select('id,name,type').eq('workspace_id', ws.id).is('deleted_at', null),
+    admin.from('statements').select('id,account_id,cut_date,due_date,total_due_cents').eq('workspace_id', ws.id).is('deleted_at', null),
+    admin.from('payment_plans').select('id,name,installment_cents,total_installments,paid_before,first_due').eq('workspace_id', ws.id).is('deleted_at', null).eq('archived', false),
+    admin.from('categories').select('id,name,kind').eq('workspace_id', ws.id).is('deleted_at', null),
+    admin.from('budgets').select('category_id,amount_cents,effective_from,effective_to').eq('workspace_id', ws.id).is('deleted_at', null),
+  ])
+  const users = (members ?? []).map((m) => m.user_id as string)
+  if (!users.length) return 0
+  const rule = (t: string) => (rules ?? []).find((r) => r.type === t && r.active && (r.channels as string[]).includes('push'))
+  let sent = 0
+  const notifyAll = async (kind: string, ref: string, title: string, body: string, data: Record<string, unknown> = {}) => {
+    for (const u of users) sent += await once(ws.id, u, kind, ref, today, title, body, data)
+  }
+
+  // período actual
+  let start: string, end: string
+  if (ws.period_mode === 'cycle' && ws.period_start_day > 1) {
+    const d = Number(today.slice(8, 10)); const base = today.slice(0, 8) + String(ws.period_start_day).padStart(2, '0')
+    start = d >= ws.period_start_day ? base : addMonths(base, -1); end = addDays(addMonths(start, 1), -1)
+  } else { start = today.slice(0, 8) + '01'; end = addDays(addMonths(start, 1), -1) }
+  const { data: txs } = await admin.from('transactions').select('kind,date,amount_cents,category_id,account_id,to_account_id,project_id').eq('workspace_id', ws.id).is('deleted_at', null).gte('date', addMonths(start, -1))
+
+  // 1) tarjetas
+  const rs = rule('statement_due')
+  if (rs) {
+    const days = Number((rs.params as { days_before?: number }).days_before ?? 3)
+    for (const a of (accounts ?? []).filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
+      const st = (statements ?? []).filter((s) => s.account_id === a.id).sort((x, y) => (x.cut_date < y.cut_date ? 1 : -1))[0]
+      if (!st) continue
+      const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s, t) => s + t.amount_cents, 0)
+      const remaining = st.total_due_cents - paid
+      const left = daysBetween(today, st.due_date)
+      if (remaining > 0 && left >= 0 && left <= days) await notifyAll('statement_due', `${a.id}:${st.due_date}`, `${a.name}: pago ${left === 0 ? 'hoy' : left === 1 ? 'mañana' : `en ${left} días`}`, `Faltan ${fmtQ(remaining)} por pagar antes del ${st.due_date.slice(8, 10)}/${st.due_date.slice(5, 7)}.`, { to: '/cuentas' })
+      if (remaining > 0 && left < 0) await notifyAll('statement_late', `${a.id}:${st.due_date}`, `${a.name}: pago vencido`, `Debes ${fmtQ(remaining)}. Págalo hoy para que no cobren intereses.`, { to: '/cuentas' })
+    }
+  }
+  // 2) cuotas
+  const rp = rule('plan_due')
+  if (rp) {
+    const days = Number((rp.params as { days_before?: number }).days_before ?? 2)
+    for (const p of plans ?? []) {
+      const { count } = await admin.from('transactions').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).is('deleted_at', null)
+      const paid = Math.min(p.total_installments, p.paid_before + (count ?? 0))
+      if (paid >= p.total_installments) continue
+      const next = addMonths(p.first_due, paid)
+      const left = daysBetween(today, next)
+      if (left >= 0 && left <= days) await notifyAll('plan_due', `${p.id}:${next}`, `${p.name}: cuota ${paid + 1} de ${p.total_installments}`, `${left === 0 ? 'Hoy' : left === 1 ? 'Mañana' : `En ${left} días`} toca ${fmtQ(p.installment_cents)}.`, { to: '/deudas' })
+    }
+  }
+  // 3) presupuesto superado
+  const rb = rule('budget_threshold')
+  if (rb) {
+    const byCat = new Map<string, number>()
+    for (const t of txs ?? []) if (t.kind === 'expense' && !t.project_id && t.date >= start && t.date <= end && t.category_id) byCat.set(t.category_id, (byCat.get(t.category_id) ?? 0) + t.amount_cents)
+    for (const c of (cats ?? []).filter((x) => x.kind === 'expense')) {
+      const b = (budgets ?? []).filter((x) => x.category_id === c.id && x.effective_from <= end && (!x.effective_to || x.effective_to >= end)).sort((x, y) => (x.effective_from < y.effective_from ? 1 : -1))[0]
+      if (!b || b.amount_cents <= 0) continue
+      const spent = byCat.get(c.id) ?? 0
+      if (spent > b.amount_cents) await notifyAll('budget_over', `${c.id}:${start}`, `${c.name} pasó el presupuesto`, `Llevas ${fmtQ(spent)} de ${fmtQ(b.amount_cents)} este período.`, { to: '/' })
+    }
+  }
+  // 4) reporte semanal
+  const rw = rule('weekly_report')
+  if (rw) {
+    const prm = rw.params as { weekday?: number; hour?: number }
+    if (weekday === Number(prm.weekday ?? 0) && hour === Number(prm.hour ?? 19)) {
+      const weekStart = addDays(today, -6)
+      let exp = 0, inc = 0
+      for (const t of txs ?? []) { if (t.date < weekStart || t.date > today || t.project_id) continue; if (t.kind === 'expense') exp += t.amount_cents; if (t.kind === 'income') inc += t.amount_cents }
+      const over = [...byCategoryOver(cats ?? [], budgets ?? [], txs ?? [], start, end)]
+      await notifyAll('weekly_report', today, 'Tu semana en Mis Finanzas', `Gastaste ${fmtQ(exp)}${inc ? ` e ingresaron ${fmtQ(inc)}` : ''}.${over.length ? ` Pasaste el presupuesto en ${over.join(', ')}.` : ' Vas dentro de presupuesto.'}`, { to: '/' })
+    }
+  }
+  return sent
+}
+
+function byCategoryOver(cats: { id: string; name: string; kind: string }[], budgets: { category_id: string; amount_cents: number; effective_from: string; effective_to: string | null }[], txs: { kind: string; date: string; amount_cents: number; category_id: string | null; project_id: string | null }[], start: string, end: string) {
+  const byCat = new Map<string, number>()
+  for (const t of txs) if (t.kind === 'expense' && !t.project_id && t.date >= start && t.date <= end && t.category_id) byCat.set(t.category_id, (byCat.get(t.category_id) ?? 0) + t.amount_cents)
+  const out: string[] = []
+  for (const c of cats.filter((x) => x.kind === 'expense')) {
+    const b = budgets.filter((x) => x.category_id === c.id && x.effective_from <= end && (!x.effective_to || x.effective_to >= end)).sort((x, y) => (x.effective_from < y.effective_from ? 1 : -1))[0]
+    if (b && b.amount_cents > 0 && (byCat.get(c.id) ?? 0) > b.amount_cents) out.push(c.name)
+  }
+  return out
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return json(204, {})
+  if (req.method === 'GET') return json(200, { public_key: VAPID_PUBLIC })
+  let body: Record<string, unknown> = {}
+  try { body = await req.json() } catch { /* vacío */ }
+
+  // Cron: revisar todos los espacios
+  if (req.headers.get('x-cron-key') && req.headers.get('x-cron-key') === Deno.env.get('CRON_KEY')) {
+    const { data: wss } = await admin.from('workspaces').select('id,name,timezone,period_mode,period_start_day')
+    let total = 0
+    for (const ws of wss ?? []) { try { total += await runForWorkspace(ws) } catch (e) { console.error('ws', ws.id, (e as Error).message) } }
+    return json(200, { ok: true, sent: total, workspaces: wss?.length ?? 0 })
+  }
+
+  // Usuario autenticado: prueba o revisión de su propio espacio
+  const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!jwt) return json(401, { error: 'Sin sesión' })
+  const { data: u, error } = await admin.auth.getUser(jwt)
+  if (error || !u.user) return json(401, { error: 'Sesión inválida' })
+  if (body.action === 'test') {
+    const n = await sendTo(u.user.id, 'Mis Finanzas', 'Las notificaciones funcionan en este dispositivo.', { to: '/' })
+    return json(200, { ok: true, sent: n })
+  }
+  if (body.action === 'check' && typeof body.workspace_id === 'string') {
+    const { data: ws } = await admin.from('workspaces').select('id,name,timezone,period_mode,period_start_day').eq('id', body.workspace_id).maybeSingle()
+    const { data: mem } = await admin.from('workspace_members').select('user_id').eq('workspace_id', body.workspace_id).eq('user_id', u.user.id).maybeSingle()
+    if (!ws || !mem) return json(403, { error: 'Sin acceso' })
+    return json(200, { ok: true, sent: await runForWorkspace(ws) })
+  }
+  return json(400, { error: 'Acción desconocida' })
+})
