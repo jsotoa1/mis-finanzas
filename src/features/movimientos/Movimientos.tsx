@@ -42,8 +42,8 @@ export function Movimientos() {
             <div key={t.id} className="row compact clickable" onClick={() => setEditing(t)}>
               <Badge icon={t.project_id ? proj.get(t.project_id)?.icon ?? 'briefcase' : t.kind === 'transfer' ? 'pay' : t.kind === 'income' ? 'wallet' : cat.get(t.category_id ?? '')?.icon} tone={t.project_id ? 'warn' : t.kind === 'income' ? 'ok' : t.kind === 'transfer' ? 'accent' : 'neutral'} size={34} />
               <div className="grow">
-                <div className="t">{t.note || label(t)}</div>
-                <div className="s">{fmtDayNum(t.date)} · {t.note ? label(t) + ' · ' : ''}{t.kind === 'transfer' ? 'Transferencia' : acc.get(t.account_id ?? '')?.name ?? ''}{t.project_id ? ` · ${proj.get(t.project_id)?.name ?? 'Proyecto'}` : ''}</div>
+                <div className="t">{t.note || label(t)}{t.status === 'pending' && <span className="pill warn" style={{ marginLeft: 6 }}>Confirmar</span>}</div>
+                <div className="s">{fmtDayNum(t.date)} · {t.note ? label(t) + ' · ' : ''}{t.kind === 'transfer' ? 'Transferencia' : acc.get(t.account_id ?? '')?.name ?? ''}{t.project_id ? ` · ${proj.get(t.project_id)?.name ?? 'Proyecto'}` : ''}{t.source === 'wallet' ? ' · Wallet' : t.source === 'shortcut' || t.source === 'watch' ? ' · Atajo' : ''}</div>
               </div>
               <div className={'amt ' + (t.kind === 'income' ? 'in' : t.kind === 'transfer' ? 'tr' : '')}>
                 {t.kind === 'income' ? '+' : t.kind === 'expense' ? '−' : ''}{s.fmt(t.amount_cents)}

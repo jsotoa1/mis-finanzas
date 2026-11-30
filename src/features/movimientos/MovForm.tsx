@@ -53,7 +53,7 @@ export function MovForm({ tx, onClose, preset }: Props) {
 
   // valores por defecto sensatos
   useEffect(() => {
-    if (kind === 'expense' || kind === 'saving') { if (!account || !payers.find((a) => a.id === account)) setAccount(payers.find((a) => a.type === 'bank')?.id ?? payers[0]?.id ?? null); if (kind === 'expense') setToAccount(null) }
+    if (kind === 'expense' || kind === 'saving') { if (!account || !s.accounts.find((a) => a.id === account)) setAccount(payers.find((a) => a.type === 'bank')?.id ?? s.accounts[0]?.id ?? null); if (kind === 'expense') setToAccount(null) }
     if (kind === 'income') { if (!account || !payers.find((a) => a.id === account)) setAccount(payers.find((a) => a.type === 'bank')?.id ?? payers[0]?.id ?? null); setToAccount(null) }
     if (kind === 'card_payment') { if (!account || !payers.find((a) => a.id === account)) setAccount(payers.find((a) => a.type === 'bank')?.id ?? payers[0]?.id ?? null); if (!toAccount || !cards.find((a) => a.id === toAccount)) setToAccount(cards[0]?.id ?? null); setCategory(null) }
     if (kind === 'transfer') { if (!account) setAccount(payers[0]?.id ?? null); setCategory(null) }
@@ -70,7 +70,7 @@ export function MovForm({ tx, onClose, preset }: Props) {
     await upsert<Transaction>('transactions', {
       id: tx?.id, created_at: tx?.created_at, workspace_id: ws.id, kind: dbKind, date, amount_cents: cents, currency: ws.currency,
       category_id: dbKind === 'transfer' ? null : category, account_id: account, to_account_id: dbKind === 'transfer' ? toAccount : null,
-      note: note.trim() || null, tags: tx?.tags ?? [], plan_id: plan, project_id: kind === 'expense' || kind === 'income' ? project : null, recurring_id: tx?.recurring_id ?? null, attachment_path: tx?.attachment_path ?? null,
+      note: note.trim() || null, tags: tx?.tags ?? [], source: tx?.source ?? 'app', status: 'confirmed', merchant: tx?.merchant ?? null, external_id: tx?.external_id ?? null, plan_id: plan, project_id: kind === 'expense' || kind === 'income' ? project : null, recurring_id: tx?.recurring_id ?? null, attachment_path: tx?.attachment_path ?? null,
     })
     onClose()
   }

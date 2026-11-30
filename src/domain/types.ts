@@ -79,6 +79,10 @@ export interface Transaction extends Base {
   project_id?: UUID | null
   attachment_path?: string | null
   created_by?: string | null
+  source?: 'app' | 'shortcut' | 'wallet' | 'watch' | 'import'
+  status?: 'pending' | 'confirmed'
+  merchant?: string | null
+  external_id?: string | null
 }
 
 export interface Budget extends Base {
