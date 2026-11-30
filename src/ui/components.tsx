@@ -211,3 +211,18 @@ export function Picker({ label, value, options, onChange, placeholder = 'Elegir'
     </div>
   )
 }
+
+/** Logotipo: moneda con barras que suben. */
+export function Logo({ size = 72, rounded = true }: { size?: number; rounded?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      {rounded && <rect x="0" y="0" width="100" height="100" rx="24" fill="#2f6fed" />}
+      <circle cx="68" cy="34" r="13" fill="#ffd84d" stroke="#e0b320" strokeWidth="3" />
+      <text x="68" y="39" textAnchor="middle" fontSize="15" fontWeight="700" fill="#8a6a00" fontFamily="Arial, sans-serif">Q</text>
+      <rect x="22" y="56" width="12" height="22" rx="3" fill="#ffffff" />
+      <rect x="40" y="46" width="12" height="32" rx="3" fill="#ffffff" />
+      <rect x="58" y="54" width="12" height="24" rx="3" fill="#ffffff" opacity=".85" />
+      <path d="M22 44 L40 32 L52 40 L70 24" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}

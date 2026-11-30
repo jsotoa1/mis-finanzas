@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { Icon } from '../../ui/components'
+import { Icon, Logo } from '../../ui/components'
 
 type Mode = 'login' | 'signup' | 'reset'
 
@@ -39,19 +39,16 @@ export function AuthScreen() {
   }
 
   const title = mode === 'login' ? 'Bienvenido de nuevo' : mode === 'signup' ? 'Crea tu cuenta' : 'Recuperar contraseña'
-  const sub = mode === 'login' ? 'Entra para ver tus finanzas.' : mode === 'signup' ? 'Tus datos son solo tuyos y se guardan en tu cuenta.' : 'Te enviamos un enlace a tu correo.'
 
   return (
     <div className="login">
       <header className="login-hero">
-        <div className="login-mark" aria-hidden="true"><Icon name="chart2" size={34} /></div>
+        <div className="login-mark"><Logo size={84} /></div>
         <div className="login-brand">Mis Finanzas</div>
-        <div className="login-tag">Gastos · tarjetas · deudas · metas · proyectos</div>
       </header>
 
       <section className="login-panel">
         <h1>{title}</h1>
-        <p className="muted">{sub}</p>
 
         {mode === 'signup' && (
           <label className="lf">
@@ -79,13 +76,12 @@ export function AuthScreen() {
         </button>
 
         <div className="login-links">
-          {mode === 'login' && <><button onClick={() => go('reset')}>Olvidé mi contraseña</button><button onClick={() => go('signup')}>Crear cuenta nueva</button></>}
-          {mode === 'signup' && <button onClick={() => go('login')}>Ya tengo cuenta</button>}
-          {mode === 'reset' && <button onClick={() => go('login')}>Volver a entrar</button>}
+          {mode === 'login' && <><button onClick={() => go('reset')}><Icon name="lock" size={16} />Olvidé mi contraseña</button><button onClick={() => go('signup')}><Icon name="plus" size={16} />Crear cuenta</button></>}
+          {mode === 'signup' && <button onClick={() => go('login')}><Icon name="chevL" size={16} />Ya tengo cuenta</button>}
+          {mode === 'reset' && <button onClick={() => go('login')}><Icon name="chevL" size={16} />Volver</button>}
         </div>
       </section>
 
-      <footer className="login-foot"><Icon name="shield" size={14} /> Solo tú puedes ver tus datos. Nadie entra sin tu cuenta.</footer>
     </div>
   )
 }

@@ -7,7 +7,7 @@ import { MovForm } from './features/movimientos/MovForm'
 import { Cuentas } from './features/cuentas/Cuentas'
 import { Deudas } from './features/deudas/Deudas'
 import { Ajustes } from './features/ajustes/Ajustes'
-import { Icon } from './ui/components'
+import { Icon, Logo } from './ui/components'
 import { AuthScreen } from './features/auth/Auth'
 import { cloudEnabled } from './lib/supabase'
 
@@ -23,9 +23,9 @@ export default function App() {
   const { ready, ws, auth } = useStore()
   const [adding, setAdding] = useState(false)
   const loc = useLocation()
-  if (cloudEnabled && auth === 'loading') return <div className="splash">Mis Finanzas</div>
+  if (cloudEnabled && auth === 'loading') return <div className="splash"><Logo size={88} /></div>
   if (cloudEnabled && auth !== 'signed_in') return <AuthScreen />
-  if (!ready || !ws) return <div className="splash">Mis Finanzas</div>
+  if (!ready || !ws) return <div className="splash"><Logo size={88} /></div>
   const showFab = loc.pathname === '/' || loc.pathname.startsWith('/movimientos')
   return (
     <div className="app">
