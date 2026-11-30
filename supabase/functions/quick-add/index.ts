@@ -47,12 +47,18 @@ Deno.serve(async (req) => {
   // Catálogos del espacio
   const [{ data: cats }, { data: accs }, { data: rules }] = await Promise.all([
     admin.from('categories').select('id,name,kind').eq('workspace_id', workspace_id).is('deleted_at', null),
-    admin.from('accounts').select('id,name,type').eq('workspace_id', workspace_id).is('deleted_at', null),
+    admin.from('accounts').select('id,name,type,meta').eq('workspace_id', workspace_id).is('deleted_at', null),
     admin.from('merchant_rules').select('pattern,category_id,account_id').eq('workspace_id', workspace_id).is('deleted_at', null),
   ])
   const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   const findCat = (name?: unknown) => typeof name === 'string' ? cats?.find((c) => norm(c.name) === norm(name) && c.kind === kind) : undefined
-  const findAcc = (name?: unknown) => typeof name === 'string' ? accs?.find((a) => norm(a.name) === norm(name) || norm(name).includes(norm(a.name))) : undefined
+  // Cuenta por nombre o por alias (p. ej. el nombre con que Wallet reporta la tarjeta)
+  const findAcc = (name?: unknown) => {
+    if (typeof name !== 'string' || !name.trim()) return undefined
+    const n = norm(name)
+    return accs?.find((a) => norm(a.name) === n || n.includes(norm(a.name)))
+      ?? accs?.find((a) => ((a.meta?.aliases as string[] | undefined) ?? []).some((al) => n.includes(norm(al))))
+  }
 
   let category_id = findCat(body.category)?.id ?? null
   let account_id = findAcc(body.account)?.id ?? null
