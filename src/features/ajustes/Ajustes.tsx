@@ -288,17 +288,6 @@ function Perfil() {
           <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
         </div>
       )}
-      {s.user && (
-        <div className="card mt">
-          <strong>Contraseña</strong>
-          <div className="inline-form mt">
-            <Field label="Nueva"><input className="input" type="password" autoComplete="new-password" value={p1} onChange={(e) => { setP1(e.target.value); setPmsg('') }} /></Field>
-            <Field label="Repetir"><input className="input" type="password" autoComplete="new-password" value={p2} onChange={(e) => { setP2(e.target.value); setPmsg('') }} /></Field>
-          </div>
-          {pmsg && <p className={'small ' + (pmsg === 'Contraseña guardada' ? 'ok-text' : 'danger-text')}>{pmsg}</p>}
-          <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
-        </div>
-      )}
     </>
   )
 }
