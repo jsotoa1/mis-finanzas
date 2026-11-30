@@ -10,7 +10,9 @@ import { cloudEnabled, supabase } from '../../lib/supabase'
 import { onSync, syncNow, migrateLocalToCloud, type SyncState } from '../../lib/sync'
 import { seedNoviembre2026, hasSeed } from '../../lib/seed'
 import { pushState, enablePush, disablePush, sendTestPush, runChecksNow, type PushState } from '../../lib/push'
-import type { ReminderRule } from '../../domain/types'
+import type { ReminderRule, RecurringRule, TxKind } from '../../domain/types'
+import { ACCOUNT_ICON } from '../../ui/components'
+import { addMonthsISO, fmtShort } from '../../lib/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Badge, Field, Icon, IconButton, IconPicker, Picker, Sheet } from '../../ui/components'
 import type { Budget, Category, CategoryKind } from '../../domain/types'
@@ -25,6 +27,7 @@ export function Ajustes() {
       <Route path="nube" element={<Nube />} />
       <Route path="perfil" element={<Perfil />} />
       <Route path="notificaciones" element={<Notificaciones />} />
+      <Route path="fijos" element={<PagosFijos />} />
     </Routes>
   )
 }
@@ -35,6 +38,7 @@ function Menu() {
     { to: 'perfil', icon: 'user', t: 'Mi perfil', d: s.user?.email ?? '' },
     { to: 'presupuestos', icon: 'tag', t: 'Categorías y presupuesto', d: `${s.categories.length} categorías` },
     { to: 'espacio', icon: 'home', t: 'Espacio', d: `${s.ws?.name} · ${s.ws?.currency}` },
+    { to: 'fijos', icon: 'calendar', t: 'Pagos fijos', d: 'Alquiler, cuotas, suscripciones' },
     { to: 'notificaciones', icon: 'bell', t: 'Notificaciones', d: 'Avisos en este dispositivo' },
     { to: 'nube', icon: 'cloud', t: 'Cuenta y sincronización', d: cloudEnabled ? (s.user ? s.user.email ?? 'Conectado' : 'Sin cuenta') : 'Solo en este dispositivo' },
     { to: 'datos', icon: 'download', t: 'Datos y respaldo', d: '' },
@@ -362,5 +366,84 @@ function Notificaciones() {
         })}
       </div>
     </>
+  )
+}
+
+const FREQ: Record<RecurringRule['frequency'], string> = { weekly: 'Cada semana', biweekly: 'Cada 2 semanas', monthly: 'Cada mes', yearly: 'Cada año' }
+
+function PagosFijos() {
+  const s = useStore()
+  const [edit, setEdit] = useState<RecurringRule | 'new' | null>(null)
+  const rules = (useLiveQuery(() => (s.ws ? db.recurring_rules.where('workspace_id').equals(s.ws.id).toArray() : []), [s.ws?.id]) ?? []).filter((r) => !r.deleted_at).sort((a, b) => (a.next_date < b.next_date ? -1 : 1))
+  const cat = (id?: string | null) => s.categories.find((c) => c.id === id)
+  const acc = (id?: string | null) => s.accounts.find((a) => a.id === id)
+  const monthly = rules.filter((r) => r.active && r.kind === 'expense').reduce((t, r) => t + (r.frequency === 'monthly' ? r.amount_cents : r.frequency === 'weekly' ? r.amount_cents * 4.33 : r.frequency === 'biweekly' ? r.amount_cents * 2.17 : r.amount_cents / 12), 0)
+  return (
+    <>
+      <div className="topbar">
+        <Link to="/ajustes" className="icon-btn back" aria-label="Volver"><Icon name="chevL" /></Link>
+        <h1>Pagos fijos</h1>
+        <IconButton icon="plus" label="Nuevo pago fijo" onClick={() => setEdit('new')} />
+      </div>
+      <div className="tiles"><div className="tile wide"><div className="k"><Icon name="calendar" size={14} />Compromiso mensual</div><div className="v">{s.fmt(Math.round(monthly), { compact: true })}</div></div></div>
+      <div className="card">
+        {rules.length === 0 && <p className="muted">Alquiler, cuotas, gym, internet: lo que se repite. La app lo registra sola o te avisa el día que toca.</p>}
+        {rules.map((r) => (
+          <div key={r.id} className="row clickable" onClick={() => setEdit(r)}>
+            <Badge icon={cat(r.category_id)?.icon ?? acc(r.account_id)?.icon ?? 'calendar'} tone={r.active ? 'accent' : 'neutral'} />
+            <div className="grow">
+              <div className="t">{r.name}{!r.active && <span className="pill" style={{ marginLeft: 6 }}>Pausado</span>}</div>
+              <div className="s">{FREQ[r.frequency]} · próximo {fmtShort(r.next_date)} · {r.auto_create ? 'se registra solo' : 'te avisa'}</div>
+            </div>
+            <div className={'amt ' + (r.kind === 'income' ? 'in' : '')}>{s.fmt(r.amount_cents)}</div>
+          </div>
+        ))}
+      </div>
+      {edit && <RecurringForm rule={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
+    </>
+  )
+}
+
+function RecurringForm({ rule, onClose }: { rule?: RecurringRule; onClose: () => void }) {
+  const s = useStore()
+  const [name, setName] = useState(rule?.name ?? '')
+  const [kind, setKind] = useState<TxKind>(rule?.kind ?? 'expense')
+  const [amount, setAmount] = useState(rule ? (rule.amount_cents / 100).toString() : '')
+  const [category, setCategory] = useState<string | null>(rule?.category_id ?? null)
+  const [account, setAccount] = useState<string | null>(rule?.account_id ?? s.accounts.find((a) => a.type === 'bank')?.id ?? null)
+  const [toAccount, setToAccount] = useState<string | null>(rule?.to_account_id ?? null)
+  const [frequency, setFrequency] = useState<RecurringRule['frequency']>(rule?.frequency ?? 'monthly')
+  const [next, setNext] = useState(rule?.next_date ?? addMonthsISO(todayISO(), 0))
+  const [auto, setAuto] = useState(rule?.auto_create ?? false)
+  const [plan, setPlan] = useState<string | null>(rule?.plan_id ?? null)
+  const [active, setActive] = useState(rule?.active ?? true)
+  const [err, setErr] = useState('')
+  const cats = s.categories.filter((c) => c.kind === (kind === 'income' ? 'income' : 'expense'))
+  const accOpts = (list: typeof s.accounts) => list.map((a) => ({ id: a.id, label: a.name, icon: a.icon ?? ACCOUNT_ICON[a.type] }))
+  const save = async () => {
+    if (!name.trim() || !amount) return setErr('Nombre y monto son obligatorios')
+    if (kind !== 'transfer' && !category) return setErr('Elige una categoría')
+    if (kind === 'transfer' && (!account || !toAccount)) return setErr('Elige origen y destino')
+    await upsert<RecurringRule>('recurring_rules', { id: rule?.id, created_at: rule?.created_at, workspace_id: s.ws!.id, name: name.trim(), kind, amount_cents: toCents(amount), category_id: kind === 'transfer' ? null : category, account_id: account, to_account_id: kind === 'transfer' ? toAccount : null, frequency, day_of_month: Number(next.slice(8, 10)), weekday: null, next_date: next, auto_create: auto, active, plan_id: kind === 'expense' ? plan : null, project_id: rule?.project_id ?? null, note: rule?.note ?? null })
+    onClose()
+  }
+  const remove = async () => { if (rule && confirm(`¿Borrar ${rule.name}?`)) { await softDelete('recurring_rules', rule.id); onClose() } }
+  return (
+    <Sheet title={rule ? 'Editar pago fijo' : 'Nuevo pago fijo'} onClose={onClose} footer={<div className="actions">{rule && <IconButton icon="trash" label="Borrar" danger onClick={remove} />}<span className="spacer" /><button className="btn primary" onClick={save}>Guardar</button></div>}>
+      {err && <p className="danger-text small">{err}</p>}
+      <Field label="Nombre"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Alquiler, Internet, Gym…" /></Field>
+      <div className="inline-form">
+        <Field label="Monto"><input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label="Próxima fecha"><input className="input" type="date" value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+      </div>
+      <Picker label="Tipo" value={kind} options={[{ id: 'expense', label: 'Gasto', icon: 'cart' }, { id: 'income', label: 'Ingreso', icon: 'wallet' }, { id: 'transfer', label: 'Pago a tarjeta / transferencia', icon: 'pay' }]} onChange={(v) => setKind(v as TxKind)} />
+      <Picker label="Frecuencia" value={frequency} options={(Object.keys(FREQ) as RecurringRule['frequency'][]).map((f) => ({ id: f, label: FREQ[f], icon: 'calendar' }))} onChange={(v) => setFrequency(v as RecurringRule['frequency'])} />
+      {kind !== 'transfer' && <Picker label="Categoría" value={category} options={cats.map((c) => ({ id: c.id, label: c.name, icon: c.icon }))} onChange={setCategory} />}
+      <Picker label={kind === 'income' ? 'Entra a' : 'Sale de'} value={account} options={accOpts(s.accounts)} onChange={setAccount} />
+      {kind === 'transfer' && <Picker label="Entra a" value={toAccount} options={accOpts(s.accounts.filter((a) => a.id !== account))} onChange={setToAccount} />}
+      {kind === 'expense' && s.plans.length > 0 && <Picker label="Cuota de" value={plan ?? 'none'} options={[{ id: 'none', label: 'No es cuota', icon: 'x' }, ...s.plans.map((p) => ({ id: p.id, label: p.name, icon: 'receipt' }))]} onChange={(v) => setPlan(v === 'none' ? null : v)} />}
+      <Picker label="Cuando toque" value={auto ? 'auto' : 'notify'} options={[{ id: 'notify', label: 'Avisarme y yo lo registro', icon: 'bell' }, { id: 'auto', label: 'Registrarlo solo', icon: 'check' }]} onChange={(v) => setAuto(v === 'auto')} />
+      {rule && <Picker label="Estado" value={active ? 'on' : 'off'} options={[{ id: 'on', label: 'Activo', icon: 'check' }, { id: 'off', label: 'Pausado', icon: 'x' }]} onChange={(v) => setActive(v === 'on')} />}
+    </Sheet>
   )
 }

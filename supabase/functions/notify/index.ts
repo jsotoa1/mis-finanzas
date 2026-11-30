@@ -122,6 +122,27 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       if (spent > b.amount_cents) await notifyAll('budget_over', `${c.id}:${start}`, `${c.name} pasó el presupuesto`, `Llevas ${fmtQ(spent)} de ${fmtQ(b.amount_cents)} este período.`, { to: '/' })
     }
   }
+  // 3b) pagos fijos: crear el movimiento (auto) o avisar que toca
+  const { data: recs } = await admin.from('recurring_rules').select('*').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).lte('next_date', today)
+  for (const r of recs ?? []) {
+    const advance = (d: string) => r.frequency === 'weekly' ? addDays(d, 7) : r.frequency === 'biweekly' ? addDays(d, 14) : r.frequency === 'yearly' ? addMonths(d, 12) : addMonths(d, 1)
+    let next = r.next_date as string
+    let guard = 0
+    while (next <= today && guard++ < 36) {
+      if (r.auto_create) {
+        const { data: dup } = await admin.from('transactions').select('id').eq('recurring_id', r.id).eq('date', next).is('deleted_at', null).maybeSingle()
+        if (!dup) {
+          const { error: ie } = await admin.from('transactions').insert({ workspace_id: ws.id, kind: r.kind, date: next, amount_cents: r.amount_cents, currency: 'GTQ', category_id: r.category_id, account_id: r.account_id, to_account_id: r.to_account_id, note: r.name, recurring_id: r.id, plan_id: r.plan_id, project_id: r.project_id, source: 'app', status: 'confirmed', created_by: users[0] })
+          if (!ie) await notifyAll('recurring_created', `${r.id}:${next}`, `Registrado: ${r.name}`, `${fmtQ(r.amount_cents)} el ${next.slice(8, 10)}/${next.slice(5, 7)}. Si no aplica, bórralo en Movimientos.`, { to: '/movimientos' })
+        }
+      } else if (next === today) {
+        await notifyAll('recurring_due', `${r.id}:${next}`, `Hoy toca: ${r.name}`, `${fmtQ(r.amount_cents)}. Regístralo cuando lo pagues.`, { to: '/movimientos' })
+      }
+      next = advance(next)
+    }
+    await admin.from('recurring_rules').update({ next_date: next, last_run: today }).eq('id', r.id)
+  }
+
   // 4) reporte semanal
   const rw = rule('weekly_report')
   if (rw) {

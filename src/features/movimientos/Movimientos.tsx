@@ -10,6 +10,7 @@ export function Movimientos() {
   const ws = s.ws!
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<Transaction | null>(null)
+  const [limit, setLimit] = useState(60)
   const cat = useMemo(() => new Map(s.categories.map((c) => [c.id, c])), [s.categories])
   const acc = useMemo(() => new Map(s.accounts.map((a) => [a.id, a])), [s.accounts])
   const proj = useMemo(() => new Map(s.projects.map((p) => [p.id, p])), [s.projects])
@@ -38,7 +39,7 @@ export function Movimientos() {
       {list.length === 0 && <Empty title="Nada por aquí" text="Toca + para registrar tu primer movimiento del período." />}
       {list.length > 0 && (
         <div className="card list">
-          {list.map((t) => (
+          {list.slice(0, limit).map((t) => (
             <div key={t.id} className="row compact clickable" onClick={() => setEditing(t)}>
               <Badge icon={t.project_id ? proj.get(t.project_id)?.icon ?? 'briefcase' : t.kind === 'transfer' ? 'pay' : t.kind === 'income' ? 'wallet' : cat.get(t.category_id ?? '')?.icon} tone={t.project_id ? 'warn' : t.kind === 'income' ? 'ok' : t.kind === 'transfer' ? 'accent' : 'neutral'} size={34} />
               <div className="grow">
@@ -50,6 +51,7 @@ export function Movimientos() {
               </div>
             </div>
           ))}
+          {list.length > limit && <button className="btn block" style={{ margin: '8px 0 10px' }} onClick={() => setLimit((l) => l + 60)}>Mostrar más ({list.length - limit} restantes)</button>}
         </div>
       )}
       {editing && <MovForm tx={editing} onClose={() => setEditing(null)} />}

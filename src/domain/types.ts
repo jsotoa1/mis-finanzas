@@ -138,6 +138,10 @@ export interface RecurringRule extends Base {
   next_date: ISODate
   auto_create: boolean
   active: boolean
+  plan_id?: UUID | null
+  project_id?: UUID | null
+  last_run?: ISODate | null
+  note?: string | null
 }
 
 export type ProjectKind = 'business' | 'asset' | 'fund' | 'other'
