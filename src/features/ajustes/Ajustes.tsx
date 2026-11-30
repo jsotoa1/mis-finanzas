@@ -149,17 +149,6 @@ function Espacio() {
         {mode === 'cycle' && <Field label="Día en que inicia el ciclo"><input className="input" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} /></Field>}
         <button className="btn primary block mt" onClick={save}>{saved ? 'Guardado' : 'Guardar'}</button>
       </div>
-      {s.user && (
-        <div className="card mt">
-          <strong>Contraseña</strong>
-          <div className="inline-form mt">
-            <Field label="Nueva"><input className="input" type="password" autoComplete="new-password" value={p1} onChange={(e) => { setP1(e.target.value); setPmsg('') }} /></Field>
-            <Field label="Repetir"><input className="input" type="password" autoComplete="new-password" value={p2} onChange={(e) => { setP2(e.target.value); setPmsg('') }} /></Field>
-          </div>
-          {pmsg && <p className={'small ' + (pmsg === 'Contraseña guardada' ? 'ok-text' : 'danger-text')}>{pmsg}</p>}
-          <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
-        </div>
-      )}
     </>
   )
 }
@@ -288,6 +277,17 @@ function Perfil() {
         <Field label="Correo"><input className="input" value={s.user?.email ?? 'Sin cuenta en la nube todavía'} readOnly /></Field>
         <button className="btn primary block mt" onClick={save}>{saved ? 'Guardado' : 'Guardar'}</button>
       </div>
+      {s.user && (
+        <div className="card mt">
+          <strong>Contraseña</strong>
+          <div className="inline-form mt">
+            <Field label="Nueva"><input className="input" type="password" autoComplete="new-password" value={p1} onChange={(e) => { setP1(e.target.value); setPmsg('') }} /></Field>
+            <Field label="Repetir"><input className="input" type="password" autoComplete="new-password" value={p2} onChange={(e) => { setP2(e.target.value); setPmsg('') }} /></Field>
+          </div>
+          {pmsg && <p className={'small ' + (pmsg === 'Contraseña guardada' ? 'ok-text' : 'danger-text')}>{pmsg}</p>}
+          <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
+        </div>
+      )}
       {s.user && (
         <div className="card mt">
           <strong>Contraseña</strong>
