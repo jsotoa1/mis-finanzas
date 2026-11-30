@@ -10,7 +10,7 @@ import { Ajustes } from './features/ajustes/Ajustes'
 import { Icon, Logo } from './ui/components'
 import { AuthScreen } from './features/auth/Auth'
 import { SetPasswordScreen } from './features/auth/SetPassword'
-import { cloudEnabled } from './lib/supabase'
+import { cloudEnabled, authLinkType } from './lib/supabase'
 
 const tabs = [
   { to: '/', label: 'Resumen', icon: 'chart' },
@@ -23,7 +23,7 @@ const tabs = [
 export default function App() {
   const { ready, ws, auth } = useStore()
   const [adding, setAdding] = useState(false)
-  const [needsPassword, setNeedsPassword] = useState(() => /type=(invite|recovery)/.test(location.hash))
+  const [needsPassword, setNeedsPassword] = useState(() => authLinkType === 'invite' || authLinkType === 'recovery' || /type=(invite|recovery)/.test(location.hash))
   const loc = useLocation()
   if (cloudEnabled && auth === 'loading') return <div className="splash"><Logo size={88} /></div>
   if (cloudEnabled && auth !== 'signed_in') return <AuthScreen />

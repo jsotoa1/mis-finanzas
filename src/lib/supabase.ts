@@ -4,6 +4,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
+// Tipo de enlace con el que se abrió la app (invite | recovery). Se lee antes de que el cliente limpie la URL.
+export const authLinkType: string | null = (() => {
+  try { return new URLSearchParams(location.hash.replace(/^#\/?/, '')).get('type') } catch { return null }
+})()
+
 export const cloudEnabled = Boolean(url && anon)
 
 export const supabase: SupabaseClient | null = cloudEnabled

@@ -149,6 +149,17 @@ function Espacio() {
         {mode === 'cycle' && <Field label="Día en que inicia el ciclo"><input className="input" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} /></Field>}
         <button className="btn primary block mt" onClick={save}>{saved ? 'Guardado' : 'Guardar'}</button>
       </div>
+      {s.user && (
+        <div className="card mt">
+          <strong>Contraseña</strong>
+          <div className="inline-form mt">
+            <Field label="Nueva"><input className="input" type="password" autoComplete="new-password" value={p1} onChange={(e) => { setP1(e.target.value); setPmsg('') }} /></Field>
+            <Field label="Repetir"><input className="input" type="password" autoComplete="new-password" value={p2} onChange={(e) => { setP2(e.target.value); setPmsg('') }} /></Field>
+          </div>
+          {pmsg && <p className={'small ' + (pmsg === 'Contraseña guardada' ? 'ok-text' : 'danger-text')}>{pmsg}</p>}
+          <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
+        </div>
+      )}
     </>
   )
 }
@@ -248,6 +259,17 @@ function Perfil() {
   const s = useStore()
   const [name, setName] = useState('')
   const [saved, setSaved] = useState(false)
+  const [p1, setP1] = useState('')
+  const [p2, setP2] = useState('')
+  const [pmsg, setPmsg] = useState('')
+  const changePassword = async () => {
+    if (!supabase) return
+    if (p1.length < 8) return setPmsg('Mínimo 8 caracteres')
+    if (p1 !== p2) return setPmsg('Las contraseñas no coinciden')
+    const { error } = await supabase.auth.updateUser({ password: p1 })
+    setPmsg(error ? error.message : 'Contraseña guardada')
+    if (!error) { setP1(''); setP2('') }
+  }
   useEffect(() => { void kvGet<string>('profile.name', '').then(setName) }, [])
   useEffect(() => {
     if (!supabase || !s.user) return
@@ -266,6 +288,17 @@ function Perfil() {
         <Field label="Correo"><input className="input" value={s.user?.email ?? 'Sin cuenta en la nube todavía'} readOnly /></Field>
         <button className="btn primary block mt" onClick={save}>{saved ? 'Guardado' : 'Guardar'}</button>
       </div>
+      {s.user && (
+        <div className="card mt">
+          <strong>Contraseña</strong>
+          <div className="inline-form mt">
+            <Field label="Nueva"><input className="input" type="password" autoComplete="new-password" value={p1} onChange={(e) => { setP1(e.target.value); setPmsg('') }} /></Field>
+            <Field label="Repetir"><input className="input" type="password" autoComplete="new-password" value={p2} onChange={(e) => { setP2(e.target.value); setPmsg('') }} /></Field>
+          </div>
+          {pmsg && <p className={'small ' + (pmsg === 'Contraseña guardada' ? 'ok-text' : 'danger-text')}>{pmsg}</p>}
+          <button className="btn block mt" onClick={changePassword}>Guardar contraseña</button>
+        </div>
+      )}
     </>
   )
 }
