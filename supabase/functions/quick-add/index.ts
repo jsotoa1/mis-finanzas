@@ -67,6 +67,11 @@ Deno.serve(async (req) => {
     const rule = rules.find((r) => m.includes(r.pattern))
     if (rule) { category_id ??= rule.category_id; account_id ??= rule.account_id }
   }
+  // Tarjeta desconocida reportada por Wallet: se crea la cuenta con ese nombre para que el usuario la ajuste
+  if (!account_id && typeof body.account === 'string' && body.account.trim()) {
+    const { data: created } = await admin.from('accounts').insert({ workspace_id, name: body.account.trim(), type: 'bank', currency: 'GTQ', icon: 'card', sort: 50, meta: { from_wallet: true, aliases: [norm(body.account)] } }).select('id,name,type,meta').single()
+    if (created) { account_id = created.id; accs?.push(created) }
+  }
   if (!account_id) account_id = accs?.find((a) => a.type === 'cash')?.id ?? accs?.[0]?.id ?? null
 
   const status = category_id ? 'confirmed' : 'pending'
