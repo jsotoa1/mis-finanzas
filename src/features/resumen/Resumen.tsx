@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useStore } from '../../app/store'
-import { budgetStatuses, buildAlerts, planStatus, statementStatus, summarize } from '../../domain/calc'
-import { shiftPeriod } from '../../lib/dates'
+import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
+import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
 import { Badge, Icon, Meter, Section } from '../../ui/components'
 
 export function Resumen() {
@@ -15,6 +15,7 @@ export function Resumen() {
   const totalBudget = budgets.reduce((a, b) => a + b.budget, 0)
   const free = sum.income - sum.expense - sum.saving
   const visible = budgets.filter((b) => b.budget > 0 || b.spent > 0)
+  const flow = cashFlow(15, todayISO(), s.accounts, s.transactions, s.recurring, s.statements, s.plans)
 
   return (
     <>
@@ -48,6 +49,24 @@ export function Resumen() {
           ))}
         </div>
       )}
+
+      <Section title="Próximos 15 días" right={<Link to="/ajustes/fijos" className="icon-btn" aria-label="Pagos fijos"><Icon name="calendar" size={18} /></Link>}>
+        <div className="card">
+          <div className="tiles" style={{ marginBottom: 6 }}>
+            <div className="tile" style={{ padding: '8px 10px' }}><div className="k">Tienes hoy</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(flow.available, { compact: true })}</div></div>
+            <div className={'tile ' + (flow.after >= 0 ? 'pos' : 'neg')} style={{ padding: '8px 10px' }}><div className="k">{flow.after >= 0 ? 'Te quedaría' : 'Te faltaría'}</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(Math.abs(flow.after), { compact: true })}</div></div>
+          </div>
+          {flow.items.length === 0 && <p className="muted">Nada programado en estos días.</p>}
+          {flow.items.slice(0, 8).map((i, idx) => (
+            <div key={idx} className="row compact">
+              <div className="date-col">{fmtShort(i.date)}</div>
+              <div className="grow"><div className="t">{i.name}</div></div>
+              <div className={'amt ' + (i.kind === 'in' ? 'in' : '')}>{i.kind === 'in' ? '+' : '−'}{s.fmt(i.amount)}</div>
+            </div>
+          ))}
+          {flow.items.length > 8 && <p className="muted small" style={{ paddingTop: 6 }}>y {flow.items.length - 8} más</p>}
+        </div>
+      </Section>
 
       <Section title="Presupuesto del período" right={<Link to="/ajustes/presupuestos" className="icon-btn" aria-label="Editar presupuesto"><Icon name="edit" size={18} /></Link>}>
         <div className="card">

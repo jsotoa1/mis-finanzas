@@ -6,7 +6,7 @@ import { startAutoSync, syncNow } from '../lib/sync'
 import { supabase, cloudEnabled } from '../lib/supabase'
 import { formatMoney } from '../lib/money'
 import { periodFor, type Period } from '../lib/dates'
-import type { Account, Budget, Category, Goal, PaymentPlan, Project, Statement, Transaction, Valuation, Workspace } from '../domain/types'
+import type { Account, Budget, Category, Goal, PaymentPlan, Project, RecurringRule, Statement, Transaction, Valuation, Workspace } from '../domain/types'
 import { notDeleted } from '../domain/calc'
 
 export type AuthState = 'loading' | 'anonymous' | 'signed_in'
@@ -26,6 +26,7 @@ interface Store {
   goals: Goal[]
   valuations: Valuation[]
   projects: Project[]
+  recurring: RecurringRule[]
   period: Period
   setPeriod: (p: Period) => void
   fmt: (cents: number, opts?: { compact?: boolean; sign?: boolean }) => string
@@ -135,6 +136,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const goals = useLiveQuery(() => (wsId ? db.goals.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
   const valuations = useLiveQuery(() => (wsId ? db.valuations.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
   const projects = useLiveQuery(() => (wsId ? db.projects.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const recurring = useLiveQuery(() => (wsId ? db.recurring_rules.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
 
   const wsCfg = ws ?? { period_mode: 'month' as const, period_start_day: 1 }
   const [period, setPeriod] = useState<Period>(() => periodFor(new Date(), { period_mode: 'month', period_start_day: 1 }))
@@ -151,11 +153,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     goals: goals.filter(notDeleted).filter((g) => !g.archived),
     valuations: valuations.filter(notDeleted),
     projects: projects.filter(notDeleted).filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name)),
+    recurring: recurring.filter(notDeleted),
     period, setPeriod,
     fmt: (c, o) => formatMoney(c, ws?.currency ?? 'GTQ', ws?.locale ?? 'es-GT', o),
     switchWorkspace: async (id) => { await setCurrentWorkspaceId(id); setWsId(id) },
     useLocal, signOut,
-  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, period, useLocal, signOut])
+  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, recurring, period, useLocal, signOut])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -143,6 +143,45 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
     await admin.from('recurring_rules').update({ next_date: next, last_run: today }).eq('id', r.id)
   }
 
+  // 3c) dinero corto: lo que tienes + lo que entra en 7 días no cubre lo que sale
+  {
+    const horizon = addDays(today, 7)
+    const liquid = (accounts ?? []).filter((a) => a.type === 'cash' || a.type === 'bank')
+    const { data: allTx } = await admin.from('transactions').select('kind,amount_cents,account_id,to_account_id').eq('workspace_id', ws.id).is('deleted_at', null)
+    const { data: accFull } = await admin.from('accounts').select('id,opening_balance_cents').eq('workspace_id', ws.id)
+    const opening = new Map((accFull ?? []).map((a) => [a.id, a.opening_balance_cents as number]))
+    let available = 0
+    for (const a of liquid) {
+      let bal = opening.get(a.id) ?? 0
+      for (const t of allTx ?? []) {
+        if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
+        else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
+        else if (t.kind === 'transfer') { if (t.account_id === a.id) bal -= t.amount_cents; if (t.to_account_id === a.id) bal += t.amount_cents }
+      }
+      available += bal
+    }
+    const { data: recAll } = await admin.from('recurring_rules').select('name,kind,amount_cents,next_date,frequency,plan_id').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).lte('next_date', horizon)
+    let incoming = 0, outgoing = 0
+    const covered = new Set<string>()
+    for (const r of recAll ?? []) { if (r.next_date < today) continue; if (r.kind === 'income') incoming += r.amount_cents; else if (r.kind === 'expense') outgoing += r.amount_cents; if (r.plan_id) covered.add(r.plan_id) }
+    for (const a of (accounts ?? []).filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
+      const st = (statements ?? []).filter((x) => x.account_id === a.id).sort((x, y) => (x.cut_date < y.cut_date ? 1 : -1))[0]
+      if (!st || st.due_date < today || st.due_date > horizon) continue
+      const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s2, t) => s2 + t.amount_cents, 0)
+      if (st.total_due_cents - paid > 0) outgoing += st.total_due_cents - paid
+    }
+    for (const p of plans ?? []) {
+      if (covered.has(p.id)) continue
+      const { count } = await admin.from('transactions').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).is('deleted_at', null)
+      const paid = Math.min(p.total_installments, p.paid_before + (count ?? 0))
+      if (paid >= p.total_installments) continue
+      const next = addMonths(p.first_due, paid)
+      if (next >= today && next <= horizon) outgoing += p.installment_cents
+    }
+    const after = available + incoming - outgoing
+    if (outgoing > 0 && after < 0 && hour >= 7) await notifyAll('cash_short', today, 'Ojo con los próximos 7 días', `Tienes ${fmtQ(available)}, entran ${fmtQ(incoming)} y salen ${fmtQ(outgoing)}. Te faltarían ${fmtQ(-after)}.`, { to: '/' })
+  }
+
   // 4) reporte semanal
   const rw = rule('weekly_report')
   if (rw) {

@@ -1,4 +1,4 @@
-import type { Account, Budget, Category, PaymentPlan, Statement, Transaction, Goal, Valuation, Project } from './types'
+import type { Account, Budget, Category, PaymentPlan, Statement, Transaction, Goal, Valuation, Project, RecurringRule } from './types'
 import { addMonthsISO, daysUntil, fmtShort, inPeriod, type Period } from '../lib/dates'
 
 export const notDeleted = <T extends { deleted_at?: string | null }>(r: T) => !r.deleted_at
@@ -234,3 +234,39 @@ export function projectStatus(project: Project, txs: Transaction[], vals: Valuat
   const result = value + returned - invested
   return { project, invested, returned, value, lastValuation: last, result, resultPct: invested ? result / invested : 0, count }
 }
+
+// ---------- flujo de los próximos días ----------
+export interface UpcomingItem { date: string; name: string; amount: number; kind: 'in' | 'out'; source: 'recurring' | 'statement' | 'plan' }
+export interface CashFlow { available: number; incoming: number; outgoing: number; after: number; items: UpcomingItem[] }
+
+export function cashFlow(days: number, today: string, accounts: Account[], txs: Transaction[], rules: RecurringRule[], statements: Statement[], plans: PaymentPlan[]): CashFlow {
+  const end = addDaysISO(today, days)
+  const liquid = accounts.filter((a) => a.type === 'cash' || a.type === 'bank')
+  const available = liquid.reduce((t, a) => t + accountBalance(a, txs), 0)
+  const items: UpcomingItem[] = []
+  const planCovered = new Set<string>()
+  for (const r of rules) {
+    if (r.deleted_at || !r.active) continue
+    let d = r.next_date; let guard = 0
+    while (d <= end && guard++ < 10) {
+      if (d >= today && r.kind !== 'transfer') items.push({ date: d, name: r.name, amount: r.amount_cents, kind: r.kind === 'income' ? 'in' : 'out', source: 'recurring' })
+      if (r.plan_id) planCovered.add(r.plan_id)
+      d = r.frequency === 'weekly' ? addDaysISO(d, 7) : r.frequency === 'biweekly' ? addDaysISO(d, 14) : r.frequency === 'yearly' ? addMonthsISO(d, 12) : addMonthsISO(d, 1)
+    }
+  }
+  for (const a of accounts.filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
+    const st = statementStatus(a, statements, txs)
+    if (st.statement && st.remaining > 0 && st.statement.due_date >= today && st.statement.due_date <= end) items.push({ date: st.statement.due_date, name: `Pago ${a.name}`, amount: st.remaining, kind: 'out', source: 'statement' })
+  }
+  for (const p of plans) {
+    if (planCovered.has(p.id)) continue
+    const ps = planStatus(p, txs)
+    if (ps.nextDue && ps.nextDue >= today && ps.nextDue <= end) items.push({ date: ps.nextDue, name: `${p.name} · cuota ${ps.paid + 1}`, amount: p.installment_cents, kind: 'out', source: 'plan' })
+  }
+  items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === 'in' ? -1 : 1))
+  const incoming = items.filter((i) => i.kind === 'in').reduce((t, i) => t + i.amount, 0)
+  const outgoing = items.filter((i) => i.kind === 'out').reduce((t, i) => t + i.amount, 0)
+  return { available, incoming, outgoing, after: available + incoming - outgoing, items }
+}
+
+function addDaysISO(iso: string, n: number) { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
