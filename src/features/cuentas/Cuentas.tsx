@@ -140,27 +140,31 @@ function StatementForm({ account, st, onClose }: { account: Account; st?: Statem
 
 function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose: () => void; onEdit: () => void }) {
   const s = useStore()
-  const [opening, setOpening] = useState((account.opening_balance_cents / 100).toString())
+  const [bank, setBank] = useState('')
   const [editTx, setEditTx] = useState<Transaction | null>(null)
   const [saved, setSaved] = useState(false)
   const txs = s.transactions.filter((t) => t.account_id === account.id || t.to_account_id === account.id).slice(0, 40)
   const balance = accountBalance(account, s.transactions)
   const cat = (id?: string | null) => s.categories.find((c) => c.id === id)?.name
   const other = (t: Transaction) => s.accounts.find((a) => a.id === (t.account_id === account.id ? t.to_account_id : t.account_id))?.name
-  const saveOpening = async () => {
-    await upsert<Account>('accounts', { ...account, opening_balance_cents: toCents(opening) })
-    setSaved(true); setTimeout(() => setSaved(false), 1500)
+  // saldo real del banco → el saldo inicial se recalcula: inicial = real − (hoy − inicial)
+  const reconcile = async () => {
+    if (bank === '') return
+    const real = toCents(bank)
+    const flows = balance - account.opening_balance_cents
+    await upsert<Account>('accounts', { ...account, opening_balance_cents: real - flows })
+    setSaved(true); setBank(''); setTimeout(() => setSaved(false), 1500)
   }
   const sign = (t: Transaction) => (t.kind === 'income' || (t.kind === 'transfer' && t.to_account_id === account.id) ? '+' : '−')
   return (
     <Sheet title={account.name} onClose={onClose} footer={<div className="actions"><IconButton icon="settings" label="Editar cuenta" onClick={onEdit} /><span className="spacer" /><button className="btn primary" onClick={onClose}>Listo</button></div>}>
       <div className="tiles">
-        <div className={'tile wide ' + (balance >= 0 ? 'pos' : 'neg')}><div className="k">Saldo hoy</div><div className="v">{s.fmt(balance)}</div><div className="muted">Saldo inicial + ingresos − gastos − transferencias</div></div>
+        <div className={'tile wide ' + (balance >= 0 ? 'pos' : 'neg')}><div className="k">Saldo hoy</div><div className="v">{s.fmt(balance)}</div><div className="muted">Según lo registrado: entradas menos salidas</div></div>
       </div>
-      <Field label="Saldo inicial" hint="Lo que había en esta cuenta antes de empezar a registrar. Ajústalo para que el saldo de hoy coincida con tu banco.">
+      <Field label="¿Cuánto hay en esta cuenta ahora mismo?" hint="Copia el saldo que te muestra el banco o cuenta tu efectivo. La app ajusta el punto de partida para que coincida.">
         <div className="actions">
-          <input className="input" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} />
-          <button className="btn" onClick={saveOpening}>{saved ? 'Listo' : 'Guardar'}</button>
+          <input className="input" inputMode="decimal" placeholder={(balance / 100).toFixed(2)} value={bank} onChange={(e) => setBank(e.target.value)} />
+          <button className="btn" onClick={reconcile}>{saved ? 'Cuadrado' : 'Cuadrar'}</button>
         </div>
       </Field>
       <div className="section-head" style={{ marginTop: 12 }}><h3>Últimos movimientos</h3></div>
