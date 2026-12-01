@@ -17,6 +17,7 @@ export function Cuentas() {
   const [editSt, setEditSt] = useState<{ account: Account; st?: Statement } | null>(null)
   const [pay, setPay] = useState<{ account: Account; amount: number } | null>(null)
   const [detail, setDetail] = useState<Account | null>(null)
+  const [start, setStart] = useState(false)
   const cards = s.accounts.filter((a) => a.type === 'credit_card' || a.type === 'loan')
   const others = s.accounts.filter((a) => a.type !== 'credit_card' && a.type !== 'loan')
 
@@ -57,7 +58,8 @@ export function Cuentas() {
         })}
       </Section>
 
-      <Section title="Mi dinero" right={<span className="muted small">efectivo, bancos, ahorro</span>}>
+      <Section title="Mi dinero" right={<IconButton icon="check" label="Empezar desde hoy" text onClick={() => setStart(true)} />}>
+        {!others.some((a) => a.meta?.balance_from) && <div className="alert info" style={{ marginBottom: 8 }}><Icon name="bank" size={18} /><span className="grow">Pon lo que tienes hoy en cada cuenta para que los saldos sean reales.</span><button className="link-btn" style={{ width: 'auto', padding: 0 }} onClick={() => setStart(true)}>Empezar</button></div>}
         <div className="card">
           {others.map((a) => (
             <div key={a.id} className="row clickable" onClick={() => setDetail(a)}>
@@ -70,6 +72,7 @@ export function Cuentas() {
         </div>
       </Section>
 
+      {start && <StartToday accounts={others} onClose={() => setStart(false)} />}
       {detail && <AccountDetail account={detail} onClose={() => setDetail(null)} onEdit={() => { setEditAcc(detail); setDetail(null) }} />}
       {editAcc && <AccountForm acc={editAcc === 'new' ? undefined : editAcc} onClose={() => setEditAcc(null)} />}
       {editSt && <StatementForm account={editSt.account} st={editSt.st} onClose={() => setEditSt(null)} />}
@@ -149,8 +152,10 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
   const other = (t: Transaction) => s.accounts.find((a) => a.id === (t.account_id === account.id ? t.to_account_id : t.account_id))?.name
   // saldo real del banco → el saldo inicial se recalcula: inicial = real − (hoy − inicial)
   // el saldo que escribes es el saldo de HOY; lo anterior queda como historial y no lo mueve
+  const [err, setErr] = useState('')
   const reconcile = async () => {
-    if (bank === '') return
+    if (bank === '') { setErr('Escribe el saldo que te muestra el banco y vuelve a tocar Cuadrar'); return }
+    setErr('')
     await upsert<Account>('accounts', { ...account, opening_balance_cents: toCents(bank), meta: { ...account.meta, balance_from: todayISO() } })
     setSaved(true); setBank(''); setTimeout(() => setSaved(false), 1500)
   }
@@ -163,9 +168,10 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
       </div>
       <Field label="¿Cuánto hay en esta cuenta ahora mismo?" hint="Copia el saldo del banco o cuenta tu efectivo. Desde hoy, solo lo que registres mueve este saldo; lo anterior queda como historial.">
         <div className="actions">
-          <input className="input" inputMode="decimal" placeholder={(balance / 100).toFixed(2)} value={bank} onChange={(e) => setBank(e.target.value)} />
-          <button className="btn" onClick={reconcile}>{saved ? 'Cuadrado' : 'Cuadrar'}</button>
+          <input className="input" inputMode="decimal" placeholder="Ej. 1250.00" value={bank} onChange={(e) => { setBank(e.target.value); setErr('') }} />
+          <button className="btn primary" onClick={reconcile}>{saved ? 'Listo' : 'Cuadrar'}</button>
         </div>
+        {err && <p className="danger-text small">{err}</p>}
       </Field>
       <div className="section-head" style={{ marginTop: 12 }}><h3>Últimos movimientos</h3></div>
       {txs.length === 0 && <p className="muted">Sin movimientos en esta cuenta.</p>}
@@ -177,6 +183,29 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
         </div>
       ))}
       {editTx && <MovForm tx={editTx} onClose={() => setEditTx(null)} />}
+    </Sheet>
+  )
+}
+
+function StartToday({ accounts, onClose }: { accounts: Account[]; onClose: () => void }) {
+  const s = useStore()
+  const [vals, setVals] = useState<Record<string, string>>({})
+  const [err, setErr] = useState('')
+  const save = async () => {
+    const filled = accounts.filter((a) => (vals[a.id] ?? '').trim() !== '')
+    if (!filled.length) return setErr('Escribe al menos un saldo')
+    for (const a of filled) await upsert<Account>('accounts', { ...a, opening_balance_cents: toCents(vals[a.id]), meta: { ...a.meta, balance_from: todayISO() } })
+    onClose()
+  }
+  return (
+    <Sheet title="Empezar desde hoy" onClose={onClose} footer={<button className="btn primary block" onClick={save}>Guardar saldos</button>}>
+      <p className="muted">Escribe cuánto hay hoy en cada cuenta. Desde este momento, solo lo que registres mueve estos saldos. Lo de meses anteriores queda como historial.</p>
+      {err && <p className="danger-text small">{err}</p>}
+      {accounts.map((a) => (
+        <Field key={a.id} label={a.name}>
+          <input className="input" inputMode="decimal" placeholder="0.00" value={vals[a.id] ?? ''} onChange={(e) => setVals({ ...vals, [a.id]: e.target.value })} />
+        </Field>
+      ))}
     </Sheet>
   )
 }
