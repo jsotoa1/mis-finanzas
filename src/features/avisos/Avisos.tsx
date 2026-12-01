@@ -34,15 +34,24 @@ export function Avisos() {
       </div>
       <p className="muted small" style={{ margin: '-6px 0 10px' }}>Se muestran mientras aplican y desaparecen solos al pagar, registrar la cuota o cambiar de mes.</p>
 
-      {flow.balancesSet && flow.after < 0 && flow.outgoing > 0 && (
-        <div className="card" style={{ borderColor: 'var(--over)' }}>
+      {flow.balancesSet && flow.outgoing > 0 && (
+        <div className="card" style={flow.after < 0 ? { borderColor: 'var(--over)' } : undefined}>
           <div className="row" style={{ paddingTop: 0 }}>
-            <Badge icon="bolt" tone="over" />
-            <div className="grow"><div className="t">Próximos 7 días: no alcanza</div><div className="s">Tienes {s.fmt(flow.available)}, entran {s.fmt(flow.incoming)}, salen {s.fmt(flow.outgoing)}. Faltarían {s.fmt(-flow.after)}.</div></div>
+            <Badge icon="bolt" tone={flow.after < 0 ? 'over' : 'ok'} />
+            <div className="grow"><div className="t">{flow.after < 0 ? 'Esta semana te falta dinero' : 'Esta semana alcanza'}</div><div className="s">Del {fmtShort(todayISO())} al {fmtShort(flow.items.length ? flow.items[flow.items.length - 1].date : todayISO())}</div></div>
           </div>
+          <div className="row"><div className="grow s">Tienes hoy en efectivo y bancos</div><div className="amt">{s.fmt(flow.available)}</div></div>
+          {flow.items.filter((i) => i.kind === 'out').map((i, idx) => (
+            <div key={idx} className="row compact"><div className="date-col">{fmtShort(i.date)}</div><div className="grow"><div className="t">{i.name}</div></div><div className="amt">−{s.fmt(i.amount)}</div></div>
+          ))}
+          {flow.items.filter((i) => i.kind === 'in').map((i, idx) => (
+            <div key={'in' + idx} className="row compact"><div className="date-col">{fmtShort(i.date)}</div><div className="grow"><div className="t">{i.name}</div></div><div className="amt in">+{s.fmt(i.amount)}</div></div>
+          ))}
+          {flow.incoming === 0 && <div className="row compact"><div className="grow s">No hay ingresos programados en estos días</div></div>}
+          <div className="row" style={{ borderBottom: 0 }}><div className="grow t">{flow.after < 0 ? 'Te faltan' : 'Te sobran'}</div><div className={'amt ' + (flow.after < 0 ? 'danger-text' : 'in')}>{s.fmt(Math.abs(flow.after))}</div></div>
+          {flow.after < 0 && <p className="muted small">Opciones: registrar la quincena si ya la recibiste, mover un pago, o cubrirlo con otra cuenta.</p>}
         </div>
       )}
-
       {alerts.length === 0 && (!flow.balancesSet || flow.after >= 0) && <Empty title="Todo en orden" text={hiddenCount ? `${hiddenCount} avisos ocultos hasta que cambien.` : 'No hay pagos próximos ni presupuestos superados.'} />}
       {hiddenCount > 0 && <p className="muted small" style={{ textAlign: 'center' }}><button className="link-btn" style={{ width: 'auto', padding: 4 }} onClick={async () => { await restoreAll(); await s.refreshDismissed() }}>Mostrar {hiddenCount} ocultos</button></p>}
 
