@@ -27,6 +27,8 @@ interface Store {
   valuations: Valuation[]
   projects: Project[]
   recurring: RecurringRule[]
+  dismissed: Record<string, string>
+  refreshDismissed: () => Promise<void>
   period: Period
   setPeriod: (p: Period) => void
   fmt: (cents: number, opts?: { compact?: boolean; sign?: boolean }) => string
@@ -43,6 +45,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthState>(cloudEnabled ? 'loading' : 'anonymous')
   const [localMode, setLocalMode] = useState(false)
   const [user, setUser] = useState<Store['user']>(null)
+  const [dismissed, setDismissed] = useState<Record<string, string>>({})
+  const refreshDismissed = useCallback(async () => setDismissed(await (await import('../lib/dismiss')).getDismissed()), [])
+  useEffect(() => { void refreshDismissed() }, [refreshDismissed])
 
   // Modo local: sin cuenta, todo vive en este dispositivo
   const useLocal = useCallback(async () => {
@@ -154,11 +159,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     valuations: valuations.filter(notDeleted),
     projects: projects.filter(notDeleted).filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name)),
     recurring: recurring.filter(notDeleted),
+    dismissed, refreshDismissed,
     period, setPeriod,
     fmt: (c, o) => formatMoney(c, ws?.currency ?? 'GTQ', ws?.locale ?? 'es-GT', o),
     switchWorkspace: async (id) => { await setCurrentWorkspaceId(id); setWsId(id) },
     useLocal, signOut,
-  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, recurring, period, useLocal, signOut])
+  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, recurring, dismissed, refreshDismissed, period, useLocal, signOut])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

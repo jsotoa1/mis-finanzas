@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useStore } from '../../app/store'
 import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
 import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
+import { alertKey } from '../../lib/dismiss'
 import { Badge, Icon, Meter, Section } from '../../ui/components'
 
 export function Resumen() {
@@ -11,7 +12,7 @@ export function Resumen() {
   const budgets = budgetStatuses(s.categories, s.budgets, sum, s.period)
   const cards = s.accounts.filter((a) => a.type === 'credit_card').map((a) => statementStatus(a, s.statements, s.transactions))
   const plans = s.plans.map((p) => planStatus(p, s.transactions))
-  const alerts = buildAlerts(budgets, cards, plans, (c) => s.fmt(c))
+  const alerts = buildAlerts(budgets, cards, plans, (c) => s.fmt(c)).filter((a) => !s.dismissed[alertKey(a)])
   const totalBudget = budgets.reduce((a, b) => a + b.budget, 0)
   const free = sum.income - sum.expense - sum.saving
   const visible = budgets.filter((b) => b.budget > 0 || b.spent > 0)
