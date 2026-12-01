@@ -5,7 +5,7 @@ import { upsert, softDelete } from '../../lib/repo'
 import { toCents } from '../../lib/money'
 import { fmtDayNum, fmtShort, todayISO } from '../../lib/dates'
 import type { Transaction } from '../../domain/types'
-import { ACCOUNT_ICON, Badge, Empty, Field, IconButton, Picker, Section, Sheet } from '../../ui/components'
+import { ACCOUNT_ICON, Badge, Empty, Field, Icon, IconButton, Picker, Section, Sheet } from '../../ui/components'
 import { MovForm } from '../movimientos/MovForm'
 import type { Account, AccountType, Statement } from '../../domain/types'
 
@@ -188,7 +188,6 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
 }
 
 function StartToday({ accounts, onClose }: { accounts: Account[]; onClose: () => void }) {
-  const s = useStore()
   const [vals, setVals] = useState<Record<string, string>>({})
   const [err, setErr] = useState('')
   const save = async () => {
