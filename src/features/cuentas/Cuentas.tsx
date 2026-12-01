@@ -148,20 +148,20 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
   const cat = (id?: string | null) => s.categories.find((c) => c.id === id)?.name
   const other = (t: Transaction) => s.accounts.find((a) => a.id === (t.account_id === account.id ? t.to_account_id : t.account_id))?.name
   // saldo real del banco → el saldo inicial se recalcula: inicial = real − (hoy − inicial)
+  // el saldo que escribes es el saldo de HOY; lo anterior queda como historial y no lo mueve
   const reconcile = async () => {
     if (bank === '') return
-    const real = toCents(bank)
-    const flows = balance - account.opening_balance_cents
-    await upsert<Account>('accounts', { ...account, opening_balance_cents: real - flows })
+    await upsert<Account>('accounts', { ...account, opening_balance_cents: toCents(bank), meta: { ...account.meta, balance_from: todayISO() } })
     setSaved(true); setBank(''); setTimeout(() => setSaved(false), 1500)
   }
+  const from = account.meta?.balance_from as string | undefined
   const sign = (t: Transaction) => (t.kind === 'income' || (t.kind === 'transfer' && t.to_account_id === account.id) ? '+' : '−')
   return (
     <Sheet title={account.name} onClose={onClose} footer={<div className="actions"><IconButton icon="settings" label="Editar cuenta" onClick={onEdit} /><span className="spacer" /><button className="btn primary" onClick={onClose}>Listo</button></div>}>
       <div className="tiles">
-        <div className={'tile wide ' + (balance >= 0 ? 'pos' : 'neg')}><div className="k">Saldo hoy</div><div className="v">{s.fmt(balance)}</div><div className="muted">Según lo registrado: entradas menos salidas</div></div>
+        <div className={'tile wide ' + (balance >= 0 ? 'pos' : 'neg')}><div className="k">Saldo hoy</div><div className="v">{s.fmt(balance)}</div><div className="muted">{from ? `Saldo fijado el ${fmtShort(from)} más lo registrado desde entonces` : 'Entradas menos salidas de todo lo registrado'}</div></div>
       </div>
-      <Field label="¿Cuánto hay en esta cuenta ahora mismo?" hint="Copia el saldo que te muestra el banco o cuenta tu efectivo. La app ajusta el punto de partida para que coincida.">
+      <Field label="¿Cuánto hay en esta cuenta ahora mismo?" hint="Copia el saldo del banco o cuenta tu efectivo. Desde hoy, solo lo que registres mueve este saldo; lo anterior queda como historial.">
         <div className="actions">
           <input className="input" inputMode="decimal" placeholder={(balance / 100).toFixed(2)} value={bank} onChange={(e) => setBank(e.target.value)} />
           <button className="btn" onClick={reconcile}>{saved ? 'Cuadrado' : 'Cuadrar'}</button>
@@ -172,7 +172,7 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
       {txs.map((t) => (
         <div key={t.id} className="row compact clickable" onClick={() => setEditTx(t)}>
           <div className="date-col">{fmtDayNum(t.date)}</div>
-          <div className="grow"><div className="t">{t.note || cat(t.category_id) || (t.kind === 'transfer' ? `Transferencia · ${other(t) ?? ''}` : 'Movimiento')}</div></div>
+          <div className="grow"><div className="t" style={from && t.date < from ? { opacity: .45 } : undefined}>{t.note || cat(t.category_id) || (t.kind === 'transfer' ? `Transferencia · ${other(t) ?? ''}` : 'Movimiento')}</div></div>
           <div className={'amt ' + (sign(t) === '+' ? 'in' : '')}>{sign(t)}{s.fmt(t.amount_cents)}</div>
         </div>
       ))}

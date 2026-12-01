@@ -63,7 +63,7 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
   const [{ data: members }, { data: rules }, { data: accounts }, { data: statements }, { data: plans }, { data: cats }, { data: budgets }] = await Promise.all([
     admin.from('workspace_members').select('user_id').eq('workspace_id', ws.id),
     admin.from('reminder_rules').select('type,params,channels,active').eq('workspace_id', ws.id).is('deleted_at', null),
-    admin.from('accounts').select('id,name,type,opening_balance_cents').eq('workspace_id', ws.id).is('deleted_at', null),
+    admin.from('accounts').select('id,name,type,opening_balance_cents,meta').eq('workspace_id', ws.id).is('deleted_at', null),
     admin.from('statements').select('id,account_id,cut_date,due_date,total_due_cents').eq('workspace_id', ws.id).is('deleted_at', null),
     admin.from('payment_plans').select('id,name,installment_cents,total_installments,paid_before,first_due').eq('workspace_id', ws.id).is('deleted_at', null).eq('archived', false),
     admin.from('categories').select('id,name,kind').eq('workspace_id', ws.id).is('deleted_at', null),
@@ -158,14 +158,16 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
     }
     // dinero corto, solo con saldos reales
     const liquid = (accounts ?? []).filter((a) => a.type === 'cash' || a.type === 'bank')
-    const balancesSet = liquid.some((a) => (a.opening_balance_cents ?? 0) !== 0)
+    const balancesSet = liquid.some((a) => (a.opening_balance_cents ?? 0) !== 0 || (a.meta as { balance_from?: string } | null)?.balance_from)
     if (balancesSet) {
       const horizon = addDays(today, 7)
-      const { data: allTx } = await admin.from('transactions').select('kind,amount_cents,account_id,to_account_id').eq('workspace_id', ws.id).is('deleted_at', null)
+      const { data: allTx } = await admin.from('transactions').select('kind,date,amount_cents,account_id,to_account_id').eq('workspace_id', ws.id).is('deleted_at', null)
       let available = 0
       for (const a of liquid) {
         let bal = a.opening_balance_cents ?? 0
+        const from = (a.meta as { balance_from?: string } | null)?.balance_from ?? '0000-00-00'
         for (const t of allTx ?? []) {
+          if (t.date < from) continue
           if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
           else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
           else if (t.kind === 'transfer') { if (t.account_id === a.id) bal -= t.amount_cents; if (t.to_account_id === a.id) bal += t.amount_cents }

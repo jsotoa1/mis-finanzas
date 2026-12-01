@@ -73,10 +73,12 @@ export function budgetStatuses(categories: Category[], budgets: Budget[], summar
 }
 
 // ---------- cuentas y saldos ----------
+/** Saldo = saldo fijado en la fecha de corte de la cuenta (meta.balance_from) + movimientos desde esa fecha. */
 export function accountBalance(a: Account, txs: Transaction[]): number {
+  const from = (a.meta?.balance_from as string | undefined) ?? '0000-00-00'
   let bal = a.opening_balance_cents
   for (const t of txs) {
-    if (t.deleted_at) continue
+    if (t.deleted_at || t.date < from) continue
     if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
     else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
     else if (t.kind === 'transfer') {
@@ -248,7 +250,7 @@ export function cashFlow(days: number, today: string, accounts: Account[], txs: 
   const end = addDaysISO(today, days)
   const liquid = accounts.filter((a) => a.type === 'cash' || a.type === 'bank')
   const available = liquid.reduce((t, a) => t + accountBalance(a, txs), 0)
-  const balancesSet = liquid.some((a) => a.opening_balance_cents !== 0)
+  const balancesSet = liquid.some((a) => a.opening_balance_cents !== 0 || a.meta?.balance_from)
   const items: UpcomingItem[] = []
   const planCovered = new Set<string>()
   for (const r of rules) {
