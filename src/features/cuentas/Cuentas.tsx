@@ -3,7 +3,8 @@ import { useStore } from '../../app/store'
 import { accountBalance, statementStatus } from '../../domain/calc'
 import { upsert, softDelete } from '../../lib/repo'
 import { toCents } from '../../lib/money'
-import { fmtShort, todayISO } from '../../lib/dates'
+import { fmtDayNum, fmtShort, todayISO } from '../../lib/dates'
+import type { Transaction } from '../../domain/types'
 import { ACCOUNT_ICON, Badge, Empty, Field, IconButton, Picker, Section, Sheet } from '../../ui/components'
 import { MovForm } from '../movimientos/MovForm'
 import type { Account, AccountType, Statement } from '../../domain/types'
@@ -15,6 +16,7 @@ export function Cuentas() {
   const [editAcc, setEditAcc] = useState<Account | 'new' | null>(null)
   const [editSt, setEditSt] = useState<{ account: Account; st?: Statement } | null>(null)
   const [pay, setPay] = useState<{ account: Account; amount: number } | null>(null)
+  const [detail, setDetail] = useState<Account | null>(null)
   const cards = s.accounts.filter((a) => a.type === 'credit_card' || a.type === 'loan')
   const others = s.accounts.filter((a) => a.type !== 'credit_card' && a.type !== 'loan')
 
@@ -55,18 +57,20 @@ export function Cuentas() {
         })}
       </Section>
 
-      <Section title="Efectivo, bancos y ahorro">
+      <Section title="Mi dinero" right={<span className="muted small">efectivo, bancos, ahorro</span>}>
         <div className="card">
           {others.map((a) => (
-            <div key={a.id} className="row clickable" onClick={() => setEditAcc(a)}>
+            <div key={a.id} className="row clickable" onClick={() => setDetail(a)}>
               <Badge icon={a.icon ?? ACCOUNT_ICON[a.type]} />
               <div className="grow"><div className="t">{a.name}</div><div className="s">{TYPE_LABEL[a.type]}</div></div>
               <div className="amt">{s.fmt(accountBalance(a, s.transactions))}</div>
             </div>
           ))}
+          <div className="row"><div className="grow s">Total disponible</div><div className="amt">{s.fmt(others.reduce((t, a) => t + accountBalance(a, s.transactions), 0))}</div></div>
         </div>
       </Section>
 
+      {detail && <AccountDetail account={detail} onClose={() => setDetail(null)} onEdit={() => { setEditAcc(detail); setDetail(null) }} />}
       {editAcc && <AccountForm acc={editAcc === 'new' ? undefined : editAcc} onClose={() => setEditAcc(null)} />}
       {editSt && <StatementForm account={editSt.account} st={editSt.st} onClose={() => setEditSt(null)} />}
       {pay && <MovForm onClose={() => setPay(null)} preset={{ uiKind: 'card_payment', to_account_id: pay.account.id, amount_cents: pay.amount, date: todayISO(), note: `Pago ${pay.account.name}` }} />}
@@ -130,6 +134,45 @@ function StatementForm({ account, st, onClose }: { account: Account; st?: Statem
         <Field label="Pago de contado"><input className="input" inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} /></Field>
         <Field label="Pago mínimo"><input className="input" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
       </div>
+    </Sheet>
+  )
+}
+
+function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose: () => void; onEdit: () => void }) {
+  const s = useStore()
+  const [opening, setOpening] = useState((account.opening_balance_cents / 100).toString())
+  const [editTx, setEditTx] = useState<Transaction | null>(null)
+  const [saved, setSaved] = useState(false)
+  const txs = s.transactions.filter((t) => t.account_id === account.id || t.to_account_id === account.id).slice(0, 40)
+  const balance = accountBalance(account, s.transactions)
+  const cat = (id?: string | null) => s.categories.find((c) => c.id === id)?.name
+  const other = (t: Transaction) => s.accounts.find((a) => a.id === (t.account_id === account.id ? t.to_account_id : t.account_id))?.name
+  const saveOpening = async () => {
+    await upsert<Account>('accounts', { ...account, opening_balance_cents: toCents(opening) })
+    setSaved(true); setTimeout(() => setSaved(false), 1500)
+  }
+  const sign = (t: Transaction) => (t.kind === 'income' || (t.kind === 'transfer' && t.to_account_id === account.id) ? '+' : '−')
+  return (
+    <Sheet title={account.name} onClose={onClose} footer={<div className="actions"><IconButton icon="settings" label="Editar cuenta" onClick={onEdit} /><span className="spacer" /><button className="btn primary" onClick={onClose}>Listo</button></div>}>
+      <div className="tiles">
+        <div className={'tile wide ' + (balance >= 0 ? 'pos' : 'neg')}><div className="k">Saldo hoy</div><div className="v">{s.fmt(balance)}</div><div className="muted">Saldo inicial + ingresos − gastos − transferencias</div></div>
+      </div>
+      <Field label="Saldo inicial" hint="Lo que había en esta cuenta antes de empezar a registrar. Ajústalo para que el saldo de hoy coincida con tu banco.">
+        <div className="actions">
+          <input className="input" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} />
+          <button className="btn" onClick={saveOpening}>{saved ? 'Listo' : 'Guardar'}</button>
+        </div>
+      </Field>
+      <div className="section-head" style={{ marginTop: 12 }}><h3>Últimos movimientos</h3></div>
+      {txs.length === 0 && <p className="muted">Sin movimientos en esta cuenta.</p>}
+      {txs.map((t) => (
+        <div key={t.id} className="row compact clickable" onClick={() => setEditTx(t)}>
+          <div className="date-col">{fmtDayNum(t.date)}</div>
+          <div className="grow"><div className="t">{t.note || cat(t.category_id) || (t.kind === 'transfer' ? `Transferencia · ${other(t) ?? ''}` : 'Movimiento')}</div></div>
+          <div className={'amt ' + (sign(t) === '+' ? 'in' : '')}>{sign(t)}{s.fmt(t.amount_cents)}</div>
+        </div>
+      ))}
+      {editTx && <MovForm tx={editTx} onClose={() => setEditTx(null)} />}
     </Sheet>
   )
 }
