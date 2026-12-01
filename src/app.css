@@ -118,10 +118,10 @@ a { color: inherit; text-decoration: none; }
 .sheet-foot { padding: 10px 16px calc(14px + var(--safe-b)); border-top: 1px solid var(--border); }
 
 .field { display: block; margin: 12px 0; }
-.field-label { display: block; font-size: 12.5px; color: var(--text-2); margin-bottom: 6px; }
+.field-label { display: block; font-size: 13.5px; color: var(--text-2); margin-bottom: 6px; }
 .field-hint { display: block; font-size: 12px; color: var(--text-3); margin-top: 4px; }
 .input, select.input, textarea.input {
-  width: 100%; border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 11px 12px; outline: none;
+  width: 100%; border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 12px 14px; outline: none; font-size: 16px; min-height: 48px;
 }
 .input:focus { border-color: var(--accent); }
 .amount-input { width: 100%; text-align: center; font-size: 38px; font-weight: 700; border: 0; background: transparent; outline: none; letter-spacing: -.02em; padding: 8px 0; }
@@ -142,7 +142,8 @@ a { color: inherit; text-decoration: none; }
 .small { font-size: 13px; }
 .mt { margin-top: 12px; }
 .danger-text { color: var(--over); }
-.inline-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.inline-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 480px) { .inline-form { grid-template-columns: 1fr; gap: 4px; } }
 .inline-form .full { grid-column: 1 / -1; }
 
 .card.list { padding: 2px 12px; }
@@ -192,7 +193,7 @@ a { color: inherit; text-decoration: none; }
 .sheet-head h2 { font-size: 16px; }
 .sheet-head { padding: 10px 16px 4px; }
 .amount-input { font-size: 32px; padding: 4px 0; }
-.field { margin: 8px 0; }
+.field { margin: 10px 0; }
 
 .picker-wrap { margin: 6px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); overflow: hidden; }
 .picker-wrap .picker { margin: 0; border: 0; border-radius: 0; background: transparent; }
