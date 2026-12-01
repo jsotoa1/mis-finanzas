@@ -6,7 +6,7 @@ import App from './App'
 import { StoreProvider } from './app/store'
 import './app.css'
 
-registerSW({ immediate: true })
+registerSW({ immediate: true, onRegisteredSW(_url, r) { if (r) setInterval(() => r.update(), 15 * 60 * 1000) } })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -55,8 +55,23 @@ function Menu() {
           </Link>
         ))}
       </div>
+      <div className="row" style={{ marginTop: 14 }}>
+        <div className="grow muted small">Versión {__APP_VERSION__}</div>
+        <button className="btn sm" onClick={forceUpdate}>Actualizar ahora</button>
+      </div>
     </>
   )
+}
+
+async function forceUpdate() {
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations()
+    for (const r of regs) { await r.update(); if (r.waiting) r.waiting.postMessage({ type: 'SKIP_WAITING' }) }
+    const keys = await caches.keys()
+    await Promise.all(keys.map((k) => caches.delete(k)))
+  } finally {
+    location.reload()
+  }
 }
 
 function Back({ title }: { title: string }) {

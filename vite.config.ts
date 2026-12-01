@@ -1,12 +1,17 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { execSync } from 'node:child_process'
 
 // BASE_PATH permite publicar en GitHub Pages bajo /cuadra/ sin tocar código.
 const base = process.env.BASE_PATH ?? '/'
+let sha = 'dev'
+try { sha = execSync('git rev-parse --short HEAD').toString().trim() } catch { /* sin git */ }
+const version = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} · ${sha}`
 
 export default defineConfig({
   base,
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     react(),
     VitePWA({
