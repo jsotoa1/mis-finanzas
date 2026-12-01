@@ -93,8 +93,8 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s, t) => s + t.amount_cents, 0)
       const remaining = st.total_due_cents - paid
       const left = daysBetween(today, st.due_date)
-      if (remaining > 0 && left >= 0 && left <= days) await notifyAll('statement_due', `${a.id}:${st.due_date}`, `${a.name}: pago ${left === 0 ? 'hoy' : left === 1 ? 'mañana' : `en ${left} días`}`, `Faltan ${fmtQ(remaining)} por pagar antes del ${st.due_date.slice(8, 10)}/${st.due_date.slice(5, 7)}.`, { to: '/cuentas' })
-      if (remaining > 0 && left < 0) await notifyAll('statement_late', `${a.id}:${st.due_date}`, `${a.name}: pago vencido`, `Debes ${fmtQ(remaining)}. Págalo hoy para que no cobren intereses.`, { to: '/cuentas' })
+      if (remaining > 0 && left >= 0 && left <= days) await notifyAll('statement_due', `${a.id}:${st.due_date}`, `${a.name} vence ${left === 0 ? 'hoy' : left === 1 ? 'mañana' : `en ${left} días`}`, `${fmtQ(remaining)} por pagar.`, { to: '/cuentas' })
+      if (remaining > 0 && left < 0) await notifyAll('statement_late', `${a.id}:${st.due_date}`, `${a.name}: pago vencido`, `${fmtQ(remaining)}. Págalo hoy.`, { to: '/cuentas' })
     }
   }
   // 2) cuotas
@@ -107,7 +107,7 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       if (paid >= p.total_installments) continue
       const next = addMonths(p.first_due, paid)
       const left = daysBetween(today, next)
-      if (left >= 0 && left <= days) await notifyAll('plan_due', `${p.id}:${next}`, `${p.name}: cuota ${paid + 1} de ${p.total_installments}`, `${left === 0 ? 'Hoy' : left === 1 ? 'Mañana' : `En ${left} días`} toca ${fmtQ(p.installment_cents)}.`, { to: '/deudas' })
+      if (left >= 0 && left <= days) await notifyAll('plan_due', `${p.id}:${next}`, `${left === 0 ? 'Hoy' : left === 1 ? 'Mañana' : `En ${left} días`}: ${p.name}`, `Cuota ${paid + 1} de ${p.total_installments} · ${fmtQ(p.installment_cents)}`, { to: '/deudas' })
     }
   }
   // 3) presupuesto superado
@@ -119,7 +119,7 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       const b = (budgets ?? []).filter((x) => x.category_id === c.id && x.effective_from <= end && (!x.effective_to || x.effective_to >= end)).sort((x, y) => (x.effective_from < y.effective_from ? 1 : -1))[0]
       if (!b || b.amount_cents <= 0) continue
       const spent = byCat.get(c.id) ?? 0
-      if (spent > b.amount_cents) await notifyAll('budget_over', `${c.id}:${start}`, `${c.name} pasó el presupuesto`, `Llevas ${fmtQ(spent)} de ${fmtQ(b.amount_cents)} este período.`, { to: '/' })
+      if (spent > b.amount_cents) await notifyAll('budget_over', `${c.id}:${start}`, `${c.name}: presupuesto superado`, `Este período ya pasaste tu límite.`, { to: '/' })
     }
   }
   // 3b) pagos fijos: crear el movimiento (auto) o avisar que toca
@@ -133,10 +133,10 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
         const { data: dup } = await admin.from('transactions').select('id').eq('recurring_id', r.id).eq('date', next).is('deleted_at', null).maybeSingle()
         if (!dup) {
           const { error: ie } = await admin.from('transactions').insert({ workspace_id: ws.id, kind: r.kind, date: next, amount_cents: r.amount_cents, currency: 'GTQ', category_id: r.category_id, account_id: r.account_id, to_account_id: r.to_account_id, note: r.name, recurring_id: r.id, plan_id: r.plan_id, project_id: r.project_id, source: 'app', status: 'confirmed', created_by: users[0] })
-          if (!ie) await notifyAll('recurring_created', `${r.id}:${next}`, `Registrado: ${r.name}`, `${fmtQ(r.amount_cents)} el ${next.slice(8, 10)}/${next.slice(5, 7)}. Si no aplica, bórralo en Movimientos.`, { to: '/movimientos' })
+          if (!ie) await notifyAll('recurring_created', `${r.id}:${next}`, `Registrado: ${r.name}`, `${fmtQ(r.amount_cents)}. Si no aplica, bórralo.`, { to: '/movimientos' })
         }
       } else if (next === today) {
-        await notifyAll('recurring_due', `${r.id}:${next}`, `Hoy toca: ${r.name}`, `${fmtQ(r.amount_cents)}. Regístralo cuando lo pagues.`, { to: '/movimientos' })
+        await notifyAll('recurring_due', `${r.id}:${next}`, `Hoy toca: ${r.name}`, `${fmtQ(r.amount_cents)}`, { to: '/movimientos' })
       }
       next = advance(next)
     }
@@ -179,7 +179,7 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       if (next >= today && next <= horizon) outgoing += p.installment_cents
     }
     const after = available + incoming - outgoing
-    if (outgoing > 0 && after < 0 && hour >= 7) await notifyAll('cash_short', today, 'Ojo con los próximos 7 días', `Tienes ${fmtQ(available)}, entran ${fmtQ(incoming)} y salen ${fmtQ(outgoing)}. Te faltarían ${fmtQ(-after)}.`, { to: '/' })
+    if (outgoing > 0 && after < 0 && hour >= 7) await notifyAll('cash_short', today, 'Próximos 7 días', `No alcanza: faltarían ${fmtQ(-after)}.`, { to: '/' })
   }
 
   // 4) reporte semanal
@@ -191,7 +191,7 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       let exp = 0, inc = 0
       for (const t of txs ?? []) { if (t.date < weekStart || t.date > today || t.project_id) continue; if (t.kind === 'expense') exp += t.amount_cents; if (t.kind === 'income') inc += t.amount_cents }
       const over = [...byCategoryOver(cats ?? [], budgets ?? [], txs ?? [], start, end)]
-      await notifyAll('weekly_report', today, 'Tu semana en Mis Finanzas', `Gastaste ${fmtQ(exp)}${inc ? ` e ingresaron ${fmtQ(inc)}` : ''}.${over.length ? ` Pasaste el presupuesto en ${over.join(', ')}.` : ' Vas dentro de presupuesto.'}`, { to: '/' })
+      await notifyAll('weekly_report', today, 'Tu semana en Mis Finanzas', `Gastaste ${fmtQ(exp)}.${over.length ? ` Superado: ${over.join(', ')}.` : ' Dentro de presupuesto.'}`, { to: '/' })
     }
   }
   return sent
