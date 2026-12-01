@@ -58,10 +58,12 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 async function runForWorkspace(ws: { id: string; name: string; timezone: string; period_mode: string; period_start_day: number }) {
   const tz = ws.timezone || 'America/Guatemala'
   const { today, hour, weekday } = localParts(tz)
+  // Solo se notifica entre 7:00 y 21:00 hora local
+  if (hour < 7 || hour > 21) return 0
   const [{ data: members }, { data: rules }, { data: accounts }, { data: statements }, { data: plans }, { data: cats }, { data: budgets }] = await Promise.all([
     admin.from('workspace_members').select('user_id').eq('workspace_id', ws.id),
     admin.from('reminder_rules').select('type,params,channels,active').eq('workspace_id', ws.id).is('deleted_at', null),
-    admin.from('accounts').select('id,name,type').eq('workspace_id', ws.id).is('deleted_at', null),
+    admin.from('accounts').select('id,name,type,opening_balance_cents').eq('workspace_id', ws.id).is('deleted_at', null),
     admin.from('statements').select('id,account_id,cut_date,due_date,total_due_cents').eq('workspace_id', ws.id).is('deleted_at', null),
     admin.from('payment_plans').select('id,name,installment_cents,total_installments,paid_before,first_due').eq('workspace_id', ws.id).is('deleted_at', null).eq('archived', false),
     admin.from('categories').select('id,name,kind').eq('workspace_id', ws.id).is('deleted_at', null),
@@ -74,6 +76,7 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
   const notifyAll = async (kind: string, ref: string, title: string, body: string, data: Record<string, unknown> = {}) => {
     for (const u of users) sent += await once(ws.id, u, kind, ref, today, title, body, data)
   }
+  const dm = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`
 
   // período actual
   let start: string, end: string
@@ -83,116 +86,132 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
   } else { start = today.slice(0, 8) + '01'; end = addDays(addMonths(start, 1), -1) }
   const { data: txs } = await admin.from('transactions').select('kind,date,amount_cents,category_id,account_id,to_account_id,project_id').eq('workspace_id', ws.id).is('deleted_at', null).gte('date', addMonths(start, -1))
 
-  // 1) tarjetas
-  const rs = rule('statement_due')
-  if (rs) {
-    const days = Number((rs.params as { days_before?: number }).days_before ?? 3)
-    for (const a of (accounts ?? []).filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
-      const st = (statements ?? []).filter((s) => s.account_id === a.id).sort((x, y) => (x.cut_date < y.cut_date ? 1 : -1))[0]
-      if (!st) continue
-      const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s, t) => s + t.amount_cents, 0)
-      const remaining = st.total_due_cents - paid
-      const left = daysBetween(today, st.due_date)
-      if (remaining > 0 && left >= 0 && left <= days) await notifyAll('statement_due', `${a.id}:${st.due_date}`, `Pago de tarjeta: ${a.name}`, `Vence ${left === 0 ? 'hoy' : left === 1 ? 'mañana' : `el ${st.due_date.slice(8, 10)}/${st.due_date.slice(5, 7)}`}. Pendiente ${fmtQ(remaining)}.`, { to: '/avisos' })
-      if (remaining > 0 && left < 0) await notifyAll('statement_late', `${a.id}:${st.due_date}`, `Pago vencido: ${a.name}`, `Venció el ${st.due_date.slice(8, 10)}/${st.due_date.slice(5, 7)}. Pendiente ${fmtQ(remaining)}.`, { to: '/avisos' })
-    }
-  }
-  // 2) cuotas
-  const rp = rule('plan_due')
-  if (rp) {
-    const days = Number((rp.params as { days_before?: number }).days_before ?? 2)
-    for (const p of plans ?? []) {
-      const { count } = await admin.from('transactions').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).is('deleted_at', null)
-      const paid = Math.min(p.total_installments, p.paid_before + (count ?? 0))
-      if (paid >= p.total_installments) continue
-      const next = addMonths(p.first_due, paid)
-      const left = daysBetween(today, next)
-      if (left >= 0 && left <= days) await notifyAll('plan_due', `${p.id}:${next}`, `Cuota: ${p.name}`, `${left === 0 ? 'Hoy' : left === 1 ? 'Mañana' : `El ${next.slice(8, 10)}/${next.slice(5, 7)}`} toca la cuota ${paid + 1} de ${p.total_installments}: ${fmtQ(p.installment_cents)}.`, { to: '/avisos' })
-    }
-  }
-  // 3) presupuesto superado
-  const rb = rule('budget_threshold')
-  if (rb) {
-    const byCat = new Map<string, number>()
-    for (const t of txs ?? []) if (t.kind === 'expense' && !t.project_id && t.date >= start && t.date <= end && t.category_id) byCat.set(t.category_id, (byCat.get(t.category_id) ?? 0) + t.amount_cents)
-    for (const c of (cats ?? []).filter((x) => x.kind === 'expense')) {
-      const b = (budgets ?? []).filter((x) => x.category_id === c.id && x.effective_from <= end && (!x.effective_to || x.effective_to >= end)).sort((x, y) => (x.effective_from < y.effective_from ? 1 : -1))[0]
-      if (!b || b.amount_cents <= 0) continue
-      const spent = byCat.get(c.id) ?? 0
-      if (spent > b.amount_cents) await notifyAll('budget_over', `${c.id}:${start}`, `Presupuesto superado: ${c.name}`, `Límite ${fmtQ(b.amount_cents)}, gastado ${fmtQ(spent)}.`, { to: '/avisos' })
-    }
-  }
-  // 3b) pagos fijos: crear el movimiento (auto) o avisar que toca
-  const { data: recs } = await admin.from('recurring_rules').select('*').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).lte('next_date', today)
+  // ---- pagos fijos: los automáticos se registran a cualquier hora del día; los manuales entran al resumen de la mañana
+  const dueToday: string[] = []
+  const dueTomorrow: string[] = []
+  const { data: recs } = await admin.from('recurring_rules').select('*').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).lte('next_date', addDays(today, 1))
   for (const r of recs ?? []) {
     const advance = (d: string) => r.frequency === 'weekly' ? addDays(d, 7) : r.frequency === 'biweekly' ? addDays(d, 14) : r.frequency === 'yearly' ? addMonths(d, 12) : addMonths(d, 1)
     let next = r.next_date as string
+    if (next === addDays(today, 1)) { if (!r.auto_create) dueTomorrow.push(`${r.name} ${fmtQ(r.amount_cents)}`); continue }
     let guard = 0
     while (next <= today && guard++ < 36) {
       if (r.auto_create) {
         const { data: dup } = await admin.from('transactions').select('id').eq('recurring_id', r.id).eq('date', next).is('deleted_at', null).maybeSingle()
         if (!dup) {
+          const acc = (accounts ?? []).find((x) => x.id === r.account_id)
           const { error: ie } = await admin.from('transactions').insert({ workspace_id: ws.id, kind: r.kind, date: next, amount_cents: r.amount_cents, currency: 'GTQ', category_id: r.category_id, account_id: r.account_id, to_account_id: r.to_account_id, note: r.name, recurring_id: r.id, plan_id: r.plan_id, project_id: r.project_id, source: 'app', status: 'confirmed', created_by: users[0] })
-          if (!ie) await notifyAll('recurring_created', `${r.id}:${next}`, `Pago fijo registrado: ${r.name}`, `${fmtQ(r.amount_cents)} con fecha ${next.slice(8, 10)}/${next.slice(5, 7)}. Si no aplica, bórralo en Movimientos.`, { to: '/movimientos' })
+          if (!ie) await notifyAll('recurring_created', `${r.id}:${next}`, `Se registró ${r.name}`, `${fmtQ(r.amount_cents)}${acc ? ` en ${acc.name}` : ''}, fecha ${dm(next)}. Si no aplica, bórralo en Movimientos.`, { to: '/movimientos' })
         }
-      } else if (next === today) {
-        await notifyAll('recurring_due', `${r.id}:${next}`, `Pago fijo de hoy: ${r.name}`, `${fmtQ(r.amount_cents)}. Regístralo cuando lo pagues.`, { to: '/movimientos' })
-      }
+      } else if (next === today) dueToday.push(`${r.name} ${fmtQ(r.amount_cents)}`)
       next = advance(next)
     }
-    await admin.from('recurring_rules').update({ next_date: next, last_run: today }).eq('id', r.id)
+    if (next !== r.next_date) await admin.from('recurring_rules').update({ next_date: next, last_run: today }).eq('id', r.id)
   }
 
-  // 3c) dinero corto: lo que tienes + lo que entra en 7 días no cubre lo que sale
-  {
-    const horizon = addDays(today, 7)
-    const liquid = (accounts ?? []).filter((a) => a.type === 'cash' || a.type === 'bank')
-    const { data: allTx } = await admin.from('transactions').select('kind,amount_cents,account_id,to_account_id').eq('workspace_id', ws.id).is('deleted_at', null)
-    const { data: accFull } = await admin.from('accounts').select('id,opening_balance_cents').eq('workspace_id', ws.id)
-    const opening = new Map((accFull ?? []).map((a) => [a.id, a.opening_balance_cents as number]))
-    let available = 0
-    for (const a of liquid) {
-      let bal = opening.get(a.id) ?? 0
-      for (const t of allTx ?? []) {
-        if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
-        else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
-        else if (t.kind === 'transfer') { if (t.account_id === a.id) bal -= t.amount_cents; if (t.to_account_id === a.id) bal += t.amount_cents }
-      }
-      available += bal
-    }
-    const { data: recAll } = await admin.from('recurring_rules').select('name,kind,amount_cents,next_date,frequency,plan_id').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).lte('next_date', horizon)
-    let incoming = 0, outgoing = 0
-    const covered = new Set<string>()
-    for (const r of recAll ?? []) { if (r.next_date < today) continue; if (r.kind === 'income') incoming += r.amount_cents; else if (r.kind === 'expense') outgoing += r.amount_cents; if (r.plan_id) covered.add(r.plan_id) }
-    for (const a of (accounts ?? []).filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
-      const st = (statements ?? []).filter((x) => x.account_id === a.id).sort((x, y) => (x.cut_date < y.cut_date ? 1 : -1))[0]
-      if (!st || st.due_date < today || st.due_date > horizon) continue
-      const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s2, t) => s2 + t.amount_cents, 0)
-      if (st.total_due_cents - paid > 0) outgoing += st.total_due_cents - paid
-    }
+  // ---- cuotas de planes que no están como pago fijo
+  const rp = rule('plan_due')
+  const planLines: string[] = []
+  if (rp) {
+    const days = Number((rp.params as { days_before?: number }).days_before ?? 2)
+    const { data: linked } = await admin.from('recurring_rules').select('plan_id').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).not('plan_id', 'is', null)
+    const covered = new Set((linked ?? []).map((x) => x.plan_id as string))
     for (const p of plans ?? []) {
       if (covered.has(p.id)) continue
       const { count } = await admin.from('transactions').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).is('deleted_at', null)
       const paid = Math.min(p.total_installments, p.paid_before + (count ?? 0))
       if (paid >= p.total_installments) continue
       const next = addMonths(p.first_due, paid)
-      if (next >= today && next <= horizon) outgoing += p.installment_cents
+      const left = daysBetween(today, next)
+      if (left >= 0 && left <= days) planLines.push(`${p.name} cuota ${paid + 1}/${p.total_installments} ${fmtQ(p.installment_cents)} ${left === 0 ? 'hoy' : left === 1 ? 'mañana' : `el ${dm(next)}`}`)
     }
-    const after = available + incoming - outgoing
-    const balancesSet = liquid.some((a) => (opening.get(a.id) ?? 0) !== 0)
-    if (balancesSet && outgoing > 0 && after < 0 && hour >= 7) await notifyAll('cash_short', today, 'Dinero corto esta semana', `Tienes ${fmtQ(available)} y en 7 días salen ${fmtQ(outgoing)}. Faltarían ${fmtQ(-after)}.`, { to: '/avisos' })
   }
 
-  // 4) reporte semanal
+  // ---- tarjetas
+  const rs = rule('statement_due')
+  const cardLines: string[] = []
+  if (rs) {
+    const days = Number((rs.params as { days_before?: number }).days_before ?? 3)
+    for (const a of (accounts ?? []).filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
+      const st = (statements ?? []).filter((x) => x.account_id === a.id).sort((x, y) => (x.cut_date < y.cut_date ? 1 : -1))[0]
+      if (!st) continue
+      const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s2, t) => s2 + t.amount_cents, 0)
+      const remaining = st.total_due_cents - paid
+      const left = daysBetween(today, st.due_date)
+      if (remaining <= 0) continue
+      if (left < 0) cardLines.push(`${a.name}: VENCIDO, paga ${fmtQ(remaining)} hoy`)
+      else if (left === 0) cardLines.push(`${a.name}: paga ${fmtQ(remaining)} HOY`)
+      else if (left <= days) cardLines.push(`${a.name}: paga ${fmtQ(remaining)} antes del ${dm(st.due_date)}`)
+    }
+  }
+
+  // ---- resumen de la mañana (7:00): una sola notificación con lo del día
+  if (hour === 7) {
+    const lines: string[] = []
+    if (cardLines.length) lines.push(...cardLines)
+    if (dueToday.length) lines.push(`Hoy: ${dueToday.join(', ')}`)
+    if (planLines.length) lines.push(...planLines)
+    if (dueTomorrow.length) lines.push(`Mañana: ${dueTomorrow.join(', ')}`)
+    if (lines.length) {
+      const title = cardLines.some((l) => l.includes('VENCIDO')) ? 'Tienes un pago vencido' : dueToday.length || cardLines.some((l) => l.includes('HOY')) ? `Hoy tienes ${dueToday.length + cardLines.filter((l) => l.includes('HOY')).length} pago${dueToday.length + cardLines.filter((l) => l.includes('HOY')).length === 1 ? '' : 's'}` : 'Pagos de los próximos días'
+      await notifyAll('morning', today, title, lines.join(' · '), { to: '/avisos' })
+    }
+    // dinero corto, solo con saldos reales
+    const liquid = (accounts ?? []).filter((a) => a.type === 'cash' || a.type === 'bank')
+    const balancesSet = liquid.some((a) => (a.opening_balance_cents ?? 0) !== 0)
+    if (balancesSet) {
+      const horizon = addDays(today, 7)
+      const { data: allTx } = await admin.from('transactions').select('kind,amount_cents,account_id,to_account_id').eq('workspace_id', ws.id).is('deleted_at', null)
+      let available = 0
+      for (const a of liquid) {
+        let bal = a.opening_balance_cents ?? 0
+        for (const t of allTx ?? []) {
+          if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
+          else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
+          else if (t.kind === 'transfer') { if (t.account_id === a.id) bal -= t.amount_cents; if (t.to_account_id === a.id) bal += t.amount_cents }
+        }
+        available += bal
+      }
+      const { data: recAll } = await admin.from('recurring_rules').select('kind,amount_cents,next_date').eq('workspace_id', ws.id).is('deleted_at', null).eq('active', true).gte('next_date', today).lte('next_date', horizon)
+      let incoming = 0, outgoing = 0
+      for (const r of recAll ?? []) { if (r.kind === 'income') incoming += r.amount_cents; else if (r.kind === 'expense') outgoing += r.amount_cents }
+      for (const a of (accounts ?? []).filter((x) => x.type === 'credit_card' || x.type === 'loan')) {
+        const st = (statements ?? []).filter((x) => x.account_id === a.id).sort((x, y) => (x.cut_date < y.cut_date ? 1 : -1))[0]
+        if (!st || st.due_date < today || st.due_date > horizon) continue
+        const paid = (txs ?? []).filter((t) => t.kind === 'transfer' && t.to_account_id === a.id && t.date > st.cut_date).reduce((s2, t) => s2 + t.amount_cents, 0)
+        if (st.total_due_cents - paid > 0) outgoing += st.total_due_cents - paid
+      }
+      const after = available + incoming - outgoing
+      if (outgoing > 0 && after < 0) await notifyAll('cash_short', today, 'Esta semana no alcanza', `Salen ${fmtQ(outgoing)} y tienes ${fmtQ(available)}${incoming ? ` más ${fmtQ(incoming)} que entran` : ''}. Faltan ${fmtQ(-after)}.`, { to: '/avisos' })
+    }
+  }
+
+  // ---- presupuesto superado: una vez, a las 19:00 del día que pasa
+  const rb = rule('budget_threshold')
+  if (rb && hour === 19) {
+    const byCat = new Map<string, number>()
+    for (const t of txs ?? []) if (t.kind === 'expense' && !t.project_id && t.date >= start && t.date <= end && t.category_id) byCat.set(t.category_id, (byCat.get(t.category_id) ?? 0) + t.amount_cents)
+    for (const c of (cats ?? []).filter((x) => x.kind === 'expense')) {
+      const b = (budgets ?? []).filter((x) => x.category_id === c.id && x.effective_from <= end && (!x.effective_to || x.effective_to >= end)).sort((x, y) => (x.effective_from < y.effective_from ? 1 : -1))[0]
+      if (!b || b.amount_cents <= 0) continue
+      const spent = byCat.get(c.id) ?? 0
+      if (spent > b.amount_cents) await notifyAll('budget_over', `${c.id}:${start}`, `${c.name} pasó su presupuesto`, `Llevas ${fmtQ(spent)} y el límite del mes es ${fmtQ(b.amount_cents)}.`, { to: '/avisos' })
+    }
+  }
+
+  // ---- reporte semanal
   const rw = rule('weekly_report')
   if (rw) {
     const prm = rw.params as { weekday?: number; hour?: number }
     if (weekday === Number(prm.weekday ?? 0) && hour === Number(prm.hour ?? 19)) {
       const weekStart = addDays(today, -6)
       let exp = 0, inc = 0
-      for (const t of txs ?? []) { if (t.date < weekStart || t.date > today || t.project_id) continue; if (t.kind === 'expense') exp += t.amount_cents; if (t.kind === 'income') inc += t.amount_cents }
-      const over = [...byCategoryOver(cats ?? [], budgets ?? [], txs ?? [], start, end)]
-      await notifyAll('weekly_report', today, 'Resumen de la semana', `Gastaste ${fmtQ(exp)} en 7 días.${over.length ? ` Superaste el presupuesto en ${over.join(', ')}.` : ' Vas dentro del presupuesto.'}`, { to: '/' })
+      const byCatWeek = new Map<string, number>()
+      for (const t of txs ?? []) { if (t.date < weekStart || t.date > today || t.project_id) continue; if (t.kind === 'expense') { exp += t.amount_cents; if (t.category_id) byCatWeek.set(t.category_id, (byCatWeek.get(t.category_id) ?? 0) + t.amount_cents) } if (t.kind === 'income') inc += t.amount_cents }
+      const top = [...byCatWeek.entries()].sort((x, y) => y[1] - x[1])[0]
+      const topName = top ? (cats ?? []).find((c) => c.id === top[0])?.name : null
+      const over = byCategoryOver(cats ?? [], budgets ?? [], txs ?? [], start, end)
+      await notifyAll('weekly_report', today, `Semana: gastaste ${fmtQ(exp)}`, `${topName ? `Lo más fuerte: ${topName} ${fmtQ(top![1])}. ` : ''}${over.length ? `Pasado el presupuesto: ${over.join(', ')}.` : 'Dentro del presupuesto.'}`, { to: '/' })
     }
   }
   return sent
