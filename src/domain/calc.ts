@@ -73,12 +73,21 @@ export function budgetStatuses(categories: Category[], budgets: Budget[], summar
 }
 
 // ---------- cuentas y saldos ----------
-/** Saldo = saldo fijado en la fecha de corte de la cuenta (meta.balance_from) + movimientos desde esa fecha. */
+/** ¿Este movimiento cuenta para el saldo? Solo los registrados después del instante en que se fijó el saldo. */
+export function countsForBalance(a: Account, t: Transaction): boolean {
+  const from = a.meta?.balance_from as string | undefined
+  if (!from) return true
+  if (t.date > from) return true
+  if (t.date < from) return false
+  const fixedAt = (a.meta?.balance_fixed_at as string | undefined) ?? a.updated_at
+  return t.created_at > fixedAt
+}
+
+/** Saldo = saldo fijado + movimientos registrados después del cuadre. */
 export function accountBalance(a: Account, txs: Transaction[]): number {
-  const from = (a.meta?.balance_from as string | undefined) ?? '0000-00-00'
   let bal = a.opening_balance_cents
   for (const t of txs) {
-    if (t.deleted_at || t.date < from) continue
+    if (t.deleted_at || !countsForBalance(a, t)) continue
     if (t.kind === 'expense' && t.account_id === a.id) bal -= t.amount_cents
     else if (t.kind === 'income' && t.account_id === a.id) bal += t.amount_cents
     else if (t.kind === 'transfer') {

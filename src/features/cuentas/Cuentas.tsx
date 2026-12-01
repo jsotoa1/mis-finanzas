@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore } from '../../app/store'
-import { accountBalance, statementStatus } from '../../domain/calc'
+import { accountBalance, countsForBalance, statementStatus } from '../../domain/calc'
 import { upsert, softDelete } from '../../lib/repo'
 import { toCents } from '../../lib/money'
 import { fmtDayNum, fmtShort, todayISO } from '../../lib/dates'
@@ -156,7 +156,7 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
   const reconcile = async () => {
     if (bank === '') { setErr('Escribe el saldo que te muestra el banco y vuelve a tocar Cuadrar'); return }
     setErr('')
-    await upsert<Account>('accounts', { ...account, opening_balance_cents: toCents(bank), meta: { ...account.meta, balance_from: todayISO() } })
+    await upsert<Account>('accounts', { ...account, opening_balance_cents: toCents(bank), meta: { ...account.meta, balance_from: todayISO(), balance_fixed_at: new Date().toISOString() } })
     setSaved(true); setBank(''); setTimeout(() => setSaved(false), 1500)
   }
   const from = account.meta?.balance_from as string | undefined
@@ -178,7 +178,7 @@ function AccountDetail({ account, onClose, onEdit }: { account: Account; onClose
       {txs.map((t) => (
         <div key={t.id} className="row compact clickable" onClick={() => setEditTx(t)}>
           <div className="date-col">{fmtDayNum(t.date)}</div>
-          <div className="grow"><div className="t" style={from && t.date < from ? { opacity: .45 } : undefined}>{t.note || cat(t.category_id) || (t.kind === 'transfer' ? `Transferencia · ${other(t) ?? ''}` : 'Movimiento')}</div></div>
+          <div className="grow"><div className="t" style={!countsForBalance(account, t) ? { opacity: .45 } : undefined}>{t.note || cat(t.category_id) || (t.kind === 'transfer' ? `Transferencia · ${other(t) ?? ''}` : 'Movimiento')}</div></div>
           <div className={'amt ' + (sign(t) === '+' ? 'in' : '')}>{sign(t)}{s.fmt(t.amount_cents)}</div>
         </div>
       ))}
@@ -193,7 +193,7 @@ function StartToday({ accounts, onClose }: { accounts: Account[]; onClose: () =>
   const save = async () => {
     const filled = accounts.filter((a) => (vals[a.id] ?? '').trim() !== '')
     if (!filled.length) return setErr('Escribe al menos un saldo')
-    for (const a of filled) await upsert<Account>('accounts', { ...a, opening_balance_cents: toCents(vals[a.id]), meta: { ...a.meta, balance_from: todayISO() } })
+    for (const a of filled) await upsert<Account>('accounts', { ...a, opening_balance_cents: toCents(vals[a.id]), meta: { ...a.meta, balance_from: todayISO(), balance_fixed_at: new Date().toISOString() } })
     onClose()
   }
   return (
