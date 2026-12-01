@@ -8,7 +8,7 @@ import { Badge, Empty, Icon, Section } from '../../ui/components'
 const GROUPS: Array<{ key: Alert['group']; title: string; icon: string }> = [
   { key: 'tarjetas', title: 'Pagos de tarjeta', icon: 'card' },
   { key: 'cuotas', title: 'Cuotas que tocan', icon: 'receipt' },
-  { key: 'presupuesto', title: 'Presupuesto del período', icon: 'tag' },
+  { key: 'presupuesto', title: 'Presupuesto', icon: 'tag' },
 ]
 
 export function Avisos() {
@@ -27,8 +27,9 @@ export function Avisos() {
         <Link to="/" className="icon-btn back" aria-label="Volver"><Icon name="chevL" /></Link>
         <h1>Avisos</h1>
       </div>
+      <p className="muted small" style={{ margin: '-6px 0 10px' }}>Se muestran mientras aplican y desaparecen solos al pagar, registrar la cuota o cambiar de mes.</p>
 
-      {flow.after < 0 && flow.outgoing > 0 && (
+      {flow.balancesSet && flow.after < 0 && flow.outgoing > 0 && (
         <div className="card" style={{ borderColor: 'var(--over)' }}>
           <div className="row" style={{ paddingTop: 0 }}>
             <Badge icon="bolt" tone="over" />
@@ -37,13 +38,13 @@ export function Avisos() {
         </div>
       )}
 
-      {alerts.length === 0 && flow.after >= 0 && <Empty title="Todo en orden" text="No hay pagos próximos ni presupuestos superados." />}
+      {alerts.length === 0 && (!flow.balancesSet || flow.after >= 0) && <Empty title="Todo en orden" text="No hay pagos próximos ni presupuestos superados." />}
 
       {GROUPS.map((g) => {
         const items = alerts.filter((a) => a.group === g.key)
         if (!items.length) return null
         return (
-          <Section key={g.key} title={g.title}>
+          <Section key={g.key} title={g.key === 'presupuesto' ? `Presupuesto · ${s.period.label}` : g.title}>
             <div className="card">
               {items.map((a) => (
                 <div key={a.id} className="row clickable" style={{ alignItems: 'flex-start' }} onClick={() => setOpen(open === a.id ? null : a.id)}>

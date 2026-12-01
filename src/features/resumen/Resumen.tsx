@@ -44,10 +44,16 @@ export function Resumen() {
 
       <Section title="Próximos 15 días" right={<Link to="/ajustes/fijos" className="icon-btn" aria-label="Pagos fijos"><Icon name="calendar" size={18} /></Link>}>
         <div className="card">
-          <div className="tiles" style={{ marginBottom: 6 }}>
-            <div className="tile" style={{ padding: '8px 10px' }}><div className="k">Tienes hoy</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(flow.available, { compact: true })}</div></div>
-            <div className={'tile ' + (flow.after >= 0 ? 'pos' : 'neg')} style={{ padding: '8px 10px' }}><div className="k">{flow.after >= 0 ? 'Te quedaría' : 'Te faltaría'}</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(Math.abs(flow.after), { compact: true })}</div></div>
-          </div>
+          {flow.balancesSet ? (
+            <div className="tiles" style={{ marginBottom: 6 }}>
+              <div className="tile" style={{ padding: '8px 10px' }}><div className="k">Tienes hoy</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(flow.available, { compact: true })}</div></div>
+              <div className={'tile ' + (flow.after >= 0 ? 'pos' : 'neg')} style={{ padding: '8px 10px' }}><div className="k">{flow.after >= 0 ? 'Te quedaría' : 'Te faltaría'}</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(Math.abs(flow.after), { compact: true })}</div></div>
+            </div>
+          ) : (
+            <div className="alert info" style={{ marginBottom: 8 }}><Icon name="bank" size={18} /><span className="grow">Pon el saldo de tus cuentas para ver si alcanza.</span><Link to="/cuentas">Cuentas</Link></div>
+          )}
+          <div className="row compact" style={{ borderBottom: '1px solid var(--border)' }}><div className="grow s">Sale en 15 días</div><div className="amt">−{s.fmt(flow.outgoing)}</div></div>
+          {flow.incoming > 0 && <div className="row compact" style={{ borderBottom: '1px solid var(--border)' }}><div className="grow s">Entra en 15 días</div><div className="amt in">+{s.fmt(flow.incoming)}</div></div>}
           {flow.items.length === 0 && <p className="muted">Nada programado en estos días.</p>}
           {flow.items.slice(0, 8).map((i, idx) => (
             <div key={idx} className="row compact">

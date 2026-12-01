@@ -179,7 +179,8 @@ async function runForWorkspace(ws: { id: string; name: string; timezone: string;
       if (next >= today && next <= horizon) outgoing += p.installment_cents
     }
     const after = available + incoming - outgoing
-    if (outgoing > 0 && after < 0 && hour >= 7) await notifyAll('cash_short', today, 'Dinero corto esta semana', `Tienes ${fmtQ(available)} y en 7 días salen ${fmtQ(outgoing)}. Faltarían ${fmtQ(-after)}.`, { to: '/avisos' })
+    const balancesSet = liquid.some((a) => (opening.get(a.id) ?? 0) !== 0)
+    if (balancesSet && outgoing > 0 && after < 0 && hour >= 7) await notifyAll('cash_short', today, 'Dinero corto esta semana', `Tienes ${fmtQ(available)} y en 7 días salen ${fmtQ(outgoing)}. Faltarían ${fmtQ(-after)}.`, { to: '/avisos' })
   }
 
   // 4) reporte semanal

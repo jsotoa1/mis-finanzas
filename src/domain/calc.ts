@@ -183,9 +183,9 @@ export function buildAlerts(budgets: BudgetStatus[], cards: StatementStatus[], p
     if (d >= 0 && d <= 3) out.push({ id: `plan-${p.plan.id}`, level: 'info', group: 'cuotas', text: `${p.plan.name}: cuota ${p.paid + 1} de ${p.plan.total_installments}`, detail: `${d === 0 ? 'Vence hoy' : d === 1 ? 'Vence mañana' : `Vence el ${fmtShort(p.nextDue)}`}. Llevas ${p.paid} pagadas, faltan ${p.remaining}. Termina el ${fmtShort(p.lastDue)}.`, amount: p.plan.installment_cents, date: p.nextDue, action: { label: 'Registrar cuota', to: '/deudas' } })
   }
   const over = budgets.filter((b) => b.level === 'over' && b.budget > 0).sort((a, b) => a.remaining - b.remaining)
-  for (const b of over) out.push({ id: `b-${b.category.id}`, level: 'danger', group: 'presupuesto', text: `${b.category.name}: superado`, detail: `Presupuesto ${fmt(b.budget)}, gastado ${fmt(b.spent)}. Te pasaste por ${fmt(-b.remaining)}.`, amount: -b.remaining, action: { label: 'Ver movimientos', to: '/movimientos' } })
+  for (const b of over) out.push({ id: `b-${b.category.id}`, level: 'danger', group: 'presupuesto', text: `${b.category.name}: se pasó por ${fmt(-b.remaining)}`, detail: `Gastado ${fmt(b.spent)} de un presupuesto de ${fmt(b.budget)}.`, action: { label: 'Ver movimientos', to: '/movimientos' } })
   const warn = budgets.filter((b) => b.level === 'warn' && b.budget > 0).sort((a, b) => b.ratio - a.ratio)
-  for (const b of warn) out.push({ id: `b-${b.category.id}`, level: 'warn', group: 'presupuesto', text: `${b.category.name}: al ${Math.round(b.ratio * 100)} %`, detail: `Presupuesto ${fmt(b.budget)}, gastado ${fmt(b.spent)}. Te quedan ${fmt(b.remaining)} para lo que falta del período.`, amount: b.remaining, action: { label: 'Ver movimientos', to: '/movimientos' } })
+  for (const b of warn) out.push({ id: `b-${b.category.id}`, level: 'warn', group: 'presupuesto', text: `${b.category.name}: quedan ${fmt(b.remaining)}`, detail: `Gastado ${fmt(b.spent)} de ${fmt(b.budget)} (${Math.round(b.ratio * 100)} %).`, action: { label: 'Ver movimientos', to: '/movimientos' } })
   const rank = { danger: 0, warn: 1, info: 2 }
   return out.sort((a, b) => rank[a.level] - rank[b.level])
 }
@@ -242,12 +242,13 @@ export function projectStatus(project: Project, txs: Transaction[], vals: Valuat
 
 // ---------- flujo de los próximos días ----------
 export interface UpcomingItem { date: string; name: string; amount: number; kind: 'in' | 'out'; source: 'recurring' | 'statement' | 'plan' }
-export interface CashFlow { available: number; incoming: number; outgoing: number; after: number; items: UpcomingItem[] }
+export interface CashFlow { available: number; incoming: number; outgoing: number; after: number; items: UpcomingItem[]; balancesSet: boolean }
 
 export function cashFlow(days: number, today: string, accounts: Account[], txs: Transaction[], rules: RecurringRule[], statements: Statement[], plans: PaymentPlan[]): CashFlow {
   const end = addDaysISO(today, days)
   const liquid = accounts.filter((a) => a.type === 'cash' || a.type === 'bank')
   const available = liquid.reduce((t, a) => t + accountBalance(a, txs), 0)
+  const balancesSet = liquid.some((a) => a.opening_balance_cents !== 0)
   const items: UpcomingItem[] = []
   const planCovered = new Set<string>()
   for (const r of rules) {
@@ -271,7 +272,7 @@ export function cashFlow(days: number, today: string, accounts: Account[], txs: 
   items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === 'in' ? -1 : 1))
   const incoming = items.filter((i) => i.kind === 'in').reduce((t, i) => t + i.amount, 0)
   const outgoing = items.filter((i) => i.kind === 'out').reduce((t, i) => t + i.amount, 0)
-  return { available, incoming, outgoing, after: available + incoming - outgoing, items }
+  return { available, incoming, outgoing, after: available + incoming - outgoing, items, balancesSet }
 }
 
 function addDaysISO(iso: string, n: number) { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
