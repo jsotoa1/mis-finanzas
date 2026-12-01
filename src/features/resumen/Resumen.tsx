@@ -1,14 +1,12 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useStore } from '../../app/store'
 import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
 import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
-import { Badge, Icon, Meter, Section, Sheet } from '../../ui/components'
+import { Badge, Icon, Meter, Section } from '../../ui/components'
 
 export function Resumen() {
   const s = useStore()
   const ws = s.ws!
-  const [showAlerts, setShowAlerts] = useState(false)
   const sum = summarize(s.transactions, s.period, s.accounts, s.categories)
   const budgets = budgetStatuses(s.categories, s.budgets, sum, s.period)
   const cards = s.accounts.filter((a) => a.type === 'credit_card').map((a) => statementStatus(a, s.statements, s.transactions))
@@ -23,10 +21,10 @@ export function Resumen() {
     <>
       <div className="topbar">
         <h1>{ws.name}</h1>
-        <button className="icon-btn bell" aria-label={`${alerts.length} avisos`} onClick={() => setShowAlerts(true)}>
+        <Link to="/avisos" className="icon-btn bell" aria-label={`${alerts.length} avisos`}>
           <Icon name="bell" size={22} />
           {alerts.length > 0 && <span className={'bell-badge ' + (alerts.some((a) => a.level === 'danger') ? 'danger' : alerts.some((a) => a.level === 'warn') ? 'warn' : 'info')}>{alerts.length}</span>}
-        </button>
+        </Link>
         <div className="period-nav">
           <button className="icon-btn" aria-label="Período anterior" onClick={() => s.setPeriod(shiftPeriod(s.period, ws, -1))}><Icon name="chevL" /></button>
           <span className="label">{s.period.label}</span>
@@ -97,18 +95,6 @@ export function Resumen() {
             ))}
           </div>
         </Section>
-      )}
-      {showAlerts && (
-        <Sheet title="Avisos" onClose={() => setShowAlerts(false)}>
-          {alerts.length === 0 && <p className="muted">Todo en orden.</p>}
-          {alerts.map((a) => (
-            <div key={a.id} className={'alert ' + a.level}>
-              <Icon name={a.level === 'info' ? 'calendar' : 'bell'} size={18} />
-              <span className="grow">{a.text}</span>
-              {a.action && <Link to={a.action.to} onClick={() => setShowAlerts(false)}>{a.action.label}</Link>}
-            </div>
-          ))}
-        </Sheet>
       )}
     </>
   )

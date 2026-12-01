@@ -7,6 +7,7 @@ import { MovForm } from './features/movimientos/MovForm'
 import { Cuentas } from './features/cuentas/Cuentas'
 import { Deudas } from './features/deudas/Deudas'
 import { Ajustes } from './features/ajustes/Ajustes'
+import { Avisos } from './features/avisos/Avisos'
 import { Icon, Logo } from './ui/components'
 import { AuthScreen } from './features/auth/Auth'
 import { SetPasswordScreen } from './features/auth/SetPassword'
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="/cuentas" element={<Cuentas />} />
           <Route path="/deudas" element={<Deudas />} />
           <Route path="/ajustes/*" element={<Ajustes />} />
+          <Route path="/avisos" element={<Avisos />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

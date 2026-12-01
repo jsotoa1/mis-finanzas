@@ -1,0 +1,70 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useStore } from '../../app/store'
+import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize, type Alert } from '../../domain/calc'
+import { fmtShort, todayISO } from '../../lib/dates'
+import { Badge, Empty, Icon, Section } from '../../ui/components'
+
+const GROUPS: Array<{ key: Alert['group']; title: string; icon: string }> = [
+  { key: 'tarjetas', title: 'Pagos de tarjeta', icon: 'card' },
+  { key: 'cuotas', title: 'Cuotas que tocan', icon: 'receipt' },
+  { key: 'presupuesto', title: 'Presupuesto del período', icon: 'tag' },
+]
+
+export function Avisos() {
+  const s = useStore()
+  const [open, setOpen] = useState<string | null>(null)
+  const sum = summarize(s.transactions, s.period, s.accounts, s.categories)
+  const budgets = budgetStatuses(s.categories, s.budgets, sum, s.period)
+  const cards = s.accounts.filter((a) => a.type === 'credit_card' || a.type === 'loan').map((a) => statementStatus(a, s.statements, s.transactions))
+  const plans = s.plans.map((p) => planStatus(p, s.transactions))
+  const alerts = buildAlerts(budgets, cards, plans, (c) => s.fmt(c))
+  const flow = cashFlow(7, todayISO(), s.accounts, s.transactions, s.recurring, s.statements, s.plans)
+  const tone = (l: Alert['level']) => (l === 'danger' ? 'over' : l === 'warn' ? 'warn' : 'accent')
+  return (
+    <>
+      <div className="topbar">
+        <Link to="/" className="icon-btn back" aria-label="Volver"><Icon name="chevL" /></Link>
+        <h1>Avisos</h1>
+      </div>
+
+      {flow.after < 0 && flow.outgoing > 0 && (
+        <div className="card" style={{ borderColor: 'var(--over)' }}>
+          <div className="row" style={{ paddingTop: 0 }}>
+            <Badge icon="bolt" tone="over" />
+            <div className="grow"><div className="t">Próximos 7 días: no alcanza</div><div className="s">Tienes {s.fmt(flow.available)}, entran {s.fmt(flow.incoming)}, salen {s.fmt(flow.outgoing)}. Faltarían {s.fmt(-flow.after)}.</div></div>
+          </div>
+        </div>
+      )}
+
+      {alerts.length === 0 && flow.after >= 0 && <Empty title="Todo en orden" text="No hay pagos próximos ni presupuestos superados." />}
+
+      {GROUPS.map((g) => {
+        const items = alerts.filter((a) => a.group === g.key)
+        if (!items.length) return null
+        return (
+          <Section key={g.key} title={g.title}>
+            <div className="card">
+              {items.map((a) => (
+                <div key={a.id} className="row clickable" style={{ alignItems: 'flex-start' }} onClick={() => setOpen(open === a.id ? null : a.id)}>
+                  <Badge icon={g.icon} tone={tone(a.level)} />
+                  <div className="grow">
+                    <div className="t">{a.text}</div>
+                    <div className="s">{a.date ? fmtShort(a.date) : ''}{a.date && a.amount !== undefined ? ' · ' : ''}{a.amount !== undefined ? s.fmt(a.amount) : ''}</div>
+                    {open === a.id && (
+                      <div className="mt">
+                        <p className="small">{a.detail}</p>
+                        {a.action && <Link to={a.action.to} className="btn sm" style={{ display: 'inline-block', marginTop: 8 }}>{a.action.label}</Link>}
+                      </div>
+                    )}
+                  </div>
+                  <Icon name={open === a.id ? 'chevL' : 'chevR'} size={16} />
+                </div>
+              ))}
+            </div>
+          </Section>
+        )
+      })}
+    </>
+  )
+}

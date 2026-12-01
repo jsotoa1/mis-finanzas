@@ -241,6 +241,7 @@ function Nube() {
             </div>
             <div className="actions mt">
               <IconButton icon="refresh" label="Sincronizar ahora" onClick={() => syncNow(s.ws!.id)} />
+              <IconButton icon="download" label="Volver a descargar todo" onClick={async () => { await kvSet('cursors', {}); await syncNow(s.ws!.id); setMsg('Datos descargados de nuevo.') }} />
               <span className="spacer" />
               <IconButton icon="x" label="Cerrar sesión" text onClick={() => s.signOut()} />
             </div>

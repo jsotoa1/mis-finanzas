@@ -159,7 +159,11 @@ export function goalProgress(goal: Goal, txs: Transaction[]): { saved: number; r
 export interface Alert {
   id: string
   level: 'info' | 'warn' | 'danger'
+  group: 'tarjetas' | 'cuotas' | 'presupuesto'
   text: string
+  detail: string
+  amount?: number
+  date?: string
   action?: { label: string; to: string }
 }
 
@@ -167,20 +171,21 @@ export function buildAlerts(budgets: BudgetStatus[], cards: StatementStatus[], p
   const out: Alert[] = []
   for (const c of cards) {
     if (!c.statement) continue
-    const due = fmtShort(c.statement.due_date)
-    if (c.level === 'late') out.push({ id: `card-${c.account.id}`, level: 'danger', text: `${c.account.name}: pago vencido · ${fmt(c.remaining)}`, action: { label: 'Pagar', to: '/cuentas' } })
-    else if (c.level === 'soon') out.push({ id: `card-${c.account.id}`, level: 'warn', text: `${c.account.name}: ${fmt(c.remaining)} vence el ${due}`, action: { label: 'Pagar', to: '/cuentas' } })
+    const st = c.statement
+    const due = fmtShort(st.due_date)
+    const detail = `Corte del ${fmtShort(st.cut_date)}. Pago de contado ${fmt(st.total_due_cents)}, pagado ${fmt(c.paid)}, pendiente ${fmt(c.remaining)}. Fecha límite ${due}.`
+    if (c.level === 'late') out.push({ id: `card-${c.account.id}`, level: 'danger', group: 'tarjetas', text: `${c.account.name}: pago vencido`, detail, amount: c.remaining, date: st.due_date, action: { label: 'Registrar pago', to: '/cuentas' } })
+    else if (c.level === 'soon') out.push({ id: `card-${c.account.id}`, level: 'warn', group: 'tarjetas', text: `${c.account.name}: vence el ${due}`, detail, amount: c.remaining, date: st.due_date, action: { label: 'Registrar pago', to: '/cuentas' } })
   }
   for (const p of plans) {
     if (!p.nextDue) continue
     const d = daysUntil(p.nextDue)
-    if (d >= 0 && d <= 3) out.push({ id: `plan-${p.plan.id}`, level: 'info', text: `${d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : fmtShort(p.nextDue)}: ${p.plan.name}, cuota ${p.paid + 1}/${p.plan.total_installments}`, action: { label: 'Registrar', to: '/deudas' } })
+    if (d >= 0 && d <= 3) out.push({ id: `plan-${p.plan.id}`, level: 'info', group: 'cuotas', text: `${p.plan.name}: cuota ${p.paid + 1} de ${p.plan.total_installments}`, detail: `${d === 0 ? 'Vence hoy' : d === 1 ? 'Vence mañana' : `Vence el ${fmtShort(p.nextDue)}`}. Llevas ${p.paid} pagadas, faltan ${p.remaining}. Termina el ${fmtShort(p.lastDue)}.`, amount: p.plan.installment_cents, date: p.nextDue, action: { label: 'Registrar cuota', to: '/deudas' } })
   }
   const over = budgets.filter((b) => b.level === 'over' && b.budget > 0).sort((a, b) => a.remaining - b.remaining)
-  for (const b of over.slice(0, 4)) out.push({ id: `b-${b.category.id}`, level: 'danger', text: `${b.category.name}: presupuesto superado`, action: { label: 'Ver', to: '/movimientos' } })
-  if (over.length > 4) out.push({ id: 'b-more', level: 'danger', text: `${over.length - 4} categorías más superadas` })
+  for (const b of over) out.push({ id: `b-${b.category.id}`, level: 'danger', group: 'presupuesto', text: `${b.category.name}: superado`, detail: `Presupuesto ${fmt(b.budget)}, gastado ${fmt(b.spent)}. Te pasaste por ${fmt(-b.remaining)}.`, amount: -b.remaining, action: { label: 'Ver movimientos', to: '/movimientos' } })
   const warn = budgets.filter((b) => b.level === 'warn' && b.budget > 0).sort((a, b) => b.ratio - a.ratio)
-  for (const b of warn.slice(0, 3)) out.push({ id: `b-${b.category.id}`, level: 'warn', text: `${b.category.name}: al ${Math.round(b.ratio * 100)} %` })
+  for (const b of warn) out.push({ id: `b-${b.category.id}`, level: 'warn', group: 'presupuesto', text: `${b.category.name}: al ${Math.round(b.ratio * 100)} %`, detail: `Presupuesto ${fmt(b.budget)}, gastado ${fmt(b.spent)}. Te quedan ${fmt(b.remaining)} para lo que falta del período.`, amount: b.remaining, action: { label: 'Ver movimientos', to: '/movimientos' } })
   const rank = { danger: 0, warn: 1, info: 2 }
   return out.sort((a, b) => rank[a.level] - rank[b.level])
 }
