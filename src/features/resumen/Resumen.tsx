@@ -24,9 +24,12 @@ export function Resumen() {
   const plans = s.plans.map((p) => planStatus(p, s.transactions))
   const alerts = buildAlerts(budgets, cards, plans, (c) => s.fmt(c)).filter((a) => !s.dismissed[alertKey(a)])
   const totalBudget = budgets.reduce((a, b) => a + b.budget, 0)
-  const visible = budgets.filter((b) => b.budget > 0 || b.spent > 0)
   const porPagar = cashFlow(15, todayISO(), s.accounts, s.transactions, s.recurring, s.statements, s.plans).items.filter((i) => i.kind === 'out')
   const totalPorPagar = porPagar.reduce((t, i) => t + i.amount, 0)
+  const rows = budgets
+    .map((b) => ({ id: b.category.id, name: b.category.name, icon: b.category.icon, spent: b.spent, budget: b.budget, level: b.level }))
+    .filter((r) => r.spent > 0 || r.budget > 0)
+    .sort((a, b) => b.spent - a.spent || b.budget - a.budget)
   const byCat = [...sum.byCategory.entries()].map(([id, spent]) => { const c = s.categories.find((x) => x.id === id); return { id, name: c?.name ?? 'Sin categoría', icon: c?.icon, spent, share: sum.expense ? spent / sum.expense : 0 } }).sort((a, b) => b.spent - a.spent)
 
   return (
@@ -112,38 +115,26 @@ export function Resumen() {
           <div className="tile"><div className="k"><Icon name="wallet" size={14} />Ingresos</div><div className="v">{s.fmt(sum.income, { compact: true })}</div></div>
         </div>
         <div className="card">
-          {byCat.length === 0 && <p className="muted">Sin gastos registrados en este período.</p>}
-          {byCat.map((c) => (
-            <div key={c.id} className="budget-row">
+          {rows.length === 0 && <p className="muted">Sin gastos ni presupuesto en este período.</p>}
+          {rows.map((r) => (
+            <div key={r.id} className="budget-row">
               <div className="line">
-                <span className="n" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Badge icon={c.icon} size={24} />{c.name}</span>
-                <span className="m">{s.fmt(c.spent, { compact: true })} · {Math.round(c.share * 100)} %</span>
+                <span className="n" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Badge icon={r.icon} size={24} tone={r.level === 'over' ? 'over' : r.level === 'warn' ? 'warn' : 'neutral'} />{r.name}</span>
+                <span className="m">{s.fmt(r.spent, { compact: true })}{r.budget ? ` de ${s.fmt(r.budget, { compact: true })}` : ''}{sum.expense ? ` · ${Math.round((r.spent / sum.expense) * 100)} %` : ''}</span>
               </div>
-              <Meter ratio={c.share / (byCat[0]?.share || 1)} level="info" />
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Presupuesto" right={<Link to="/ajustes/presupuestos" className="icon-btn" aria-label="Editar presupuesto"><Icon name="edit" size={18} /></Link>}>
-        <div className="card">
-          {visible.length === 0 && <p className="muted">Aún no has definido cuánto quieres gastar por categoría. Hazlo en Ajustes.</p>}
-          {visible.map((b) => (
-            <div key={b.category.id} className="budget-row">
-              <div className="line">
-                <span className="n" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Badge icon={b.category.icon} size={24} tone={b.level === 'over' ? 'over' : b.level === 'warn' ? 'warn' : 'neutral'} />{b.category.name}</span>
-                <span className="m">{s.fmt(b.spent, { compact: true })}{b.budget ? ` / ${s.fmt(b.budget, { compact: true })}` : ''}</span>
-              </div>
-              <Meter ratio={b.budget ? b.ratio : b.spent ? 1 : 0} level={b.level} />
+              <Meter ratio={r.budget ? r.spent / r.budget : (byCat[0]?.spent ? r.spent / byCat[0].spent : 0)} level={r.budget ? r.level : 'info'} />
             </div>
           ))}
           {totalBudget > 0 && (
             <div className="budget-row">
-              <div className="line"><span className="n">Total</span><span className="m">{s.fmt(sum.expense, { compact: true })} / {s.fmt(totalBudget, { compact: true })}</span></div>
+              <div className="line"><span className="n">Total</span><span className="m">{s.fmt(sum.expense, { compact: true })} de {s.fmt(totalBudget, { compact: true })}</span></div>
+              <Meter ratio={sum.expense / totalBudget} level={sum.expense > totalBudget ? 'over' : sum.expense / totalBudget >= 0.8 ? 'warn' : 'ok'} />
             </div>
           )}
+          <p className="muted small" style={{ paddingTop: 6 }}>Barra: lo gastado contra tu presupuesto. Sin presupuesto, contra la categoría más alta. <Link to="/ajustes/presupuestos">Editar presupuestos</Link></p>
         </div>
       </Section>
+
 
       {nextDetail && (() => {
         const c = cards.find((x) => x.account.id === nextDetail)!
