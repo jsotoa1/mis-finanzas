@@ -77,6 +77,15 @@ Deno.serve(async (req) => {
   const status = category_id ? 'confirmed' : 'pending'
   const row = { workspace_id, kind, date, amount_cents, currency: 'GTQ', category_id, account_id, note, merchant, source, status, external_id, created_by: user_id, tags: [] as string[] }
 
+  // Duplicado reciente (Wallet a veces dispara dos veces): mismo monto, comercio y cuenta en los últimos 3 minutos
+  if (!external_id) {
+    const since = new Date(Date.now() - 3 * 60 * 1000).toISOString()
+    let dq = admin.from('transactions').select('id').eq('workspace_id', workspace_id).eq('amount_cents', amount_cents).eq('kind', kind).gte('created_at', since).is('deleted_at', null)
+    if (merchant) dq = dq.eq('merchant', merchant)
+    if (account_id) dq = dq.eq('account_id', account_id)
+    const { data: recent } = await dq.limit(1)
+    if (recent && recent.length) return json(200, { ok: true, id: recent[0].id, status: 'duplicate', message: 'Ya estaba registrado.' })
+  }
   const q = external_id
     ? admin.from('transactions').upsert(row, { onConflict: 'workspace_id,external_id', ignoreDuplicates: true }).select('id').maybeSingle()
     : admin.from('transactions').insert(row).select('id').single()

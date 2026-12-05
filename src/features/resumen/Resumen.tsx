@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useStore } from '../../app/store'
-import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
-import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
+import { budgetStatuses, buildAlerts, planStatus, statementStatus, summarize } from '../../domain/calc'
+import { fmtShort, shiftPeriod } from '../../lib/dates'
 import { alertKey } from '../../lib/dismiss'
 import { Badge, Icon, Meter, Section } from '../../ui/components'
 
@@ -14,9 +14,8 @@ export function Resumen() {
   const plans = s.plans.map((p) => planStatus(p, s.transactions))
   const alerts = buildAlerts(budgets, cards, plans, (c) => s.fmt(c)).filter((a) => !s.dismissed[alertKey(a)])
   const totalBudget = budgets.reduce((a, b) => a + b.budget, 0)
-  const free = sum.income - sum.expense - sum.saving
   const visible = budgets.filter((b) => b.budget > 0 || b.spent > 0)
-  const flow = cashFlow(15, todayISO(), s.accounts, s.transactions, s.recurring, s.statements, s.plans)
+  const byCat = [...sum.byCategory.entries()].map(([id, spent]) => { const c = s.categories.find((x) => x.id === id); return { id, name: c?.name ?? 'Sin categoría', icon: c?.icon, spent, share: sum.expense ? spent / sum.expense : 0 } }).sort((a, b) => b.spent - a.spent)
 
   return (
     <>
@@ -33,41 +32,43 @@ export function Resumen() {
         </div>
       </div>
 
-      <div className="tiles">
-        <div className="tile"><div className="k"><Icon name="wallet" size={14} />Ingresos</div><div className="v">{s.fmt(sum.income, { compact: true })}</div></div>
-        <div className="tile"><div className="k"><Icon name="cart" size={14} />Gastos</div><div className="v">{s.fmt(sum.expense, { compact: true })}</div></div>
-        <div className={'tile wide ' + (free >= 0 ? 'pos' : 'neg')}>
-          <div className="k">{free >= 0 ? 'Te queda disponible' : 'Gastaste más de lo que entró'}</div>
-          <div className="v">{s.fmt(Math.abs(free))}</div>
-          <div className="muted">Guardado {s.fmt(sum.saving)} · Pagado a tarjetas {s.fmt(sum.cardPayments)}</div>
-        </div>
-      </div>
+      {cards.length > 0 && (
+        <Section title="Tarjetas de crédito" right={<Link to="/cuentas" className="icon-btn" aria-label="Ver cuentas"><Icon name="chevR" size={18} /></Link>}>
+          <div className="card">
+            {cards.map((c) => (
+              <div key={c.account.id} className="row">
+                <Badge icon="card" tone={c.level === 'late' ? 'over' : c.level === 'soon' ? 'warn' : c.remaining > 0 ? 'accent' : 'ok'} />
+                <div className="grow">
+                  <div className="t">{c.account.name}</div>
+                  <div className="s">{c.statement ? (c.remaining > 0 ? `Vence el ${fmtShort(c.statement.due_date)}${c.daysLeft !== null && c.daysLeft >= 0 ? ` · en ${c.daysLeft} días` : ''}` : 'Corte pagado') : 'Sin corte registrado'}{c.newCharges > 0 ? ` · nuevas compras ${s.fmt(c.newCharges, { compact: true })}` : ''}</div>
+                </div>
+                <div className={'amt ' + (c.level === 'late' ? 'danger-text' : c.remaining > 0 ? '' : 'in')}>{c.statement ? (c.remaining > 0 ? s.fmt(c.remaining) : 'Pagado') : '—'}</div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
 
-      <Section title="Próximos 15 días" right={<Link to="/ajustes/fijos" className="icon-btn" aria-label="Pagos fijos"><Icon name="calendar" size={18} /></Link>}>
+      <Section title={`Gastos de ${s.period.label.toLowerCase()}`} right={<Link to="/movimientos" className="icon-btn" aria-label="Ver movimientos"><Icon name="chevR" size={18} /></Link>}>
+        <div className="tiles">
+          <div className="tile"><div className="k"><Icon name="cart" size={14} />Gastado</div><div className="v">{s.fmt(sum.expense, { compact: true })}</div></div>
+          <div className="tile"><div className="k"><Icon name="wallet" size={14} />Ingresos</div><div className="v">{s.fmt(sum.income, { compact: true })}</div></div>
+        </div>
         <div className="card">
-          {flow.balancesSet ? (
-            <div className="tiles" style={{ marginBottom: 6 }}>
-              <div className="tile" style={{ padding: '8px 10px' }}><div className="k">Tienes hoy</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(flow.available, { compact: true })}</div></div>
-              <div className={'tile ' + (flow.after >= 0 ? 'pos' : 'neg')} style={{ padding: '8px 10px' }}><div className="k">{flow.after >= 0 ? 'Te quedaría' : 'Te faltaría'}</div><div className="v" style={{ fontSize: 18 }}>{s.fmt(Math.abs(flow.after), { compact: true })}</div></div>
-            </div>
-          ) : (
-            <div className="alert info" style={{ marginBottom: 8 }}><Icon name="bank" size={18} /><span className="grow">Pon el saldo de tus cuentas para ver si alcanza.</span><Link to="/cuentas">Cuentas</Link></div>
-          )}
-          <div className="row compact" style={{ borderBottom: '1px solid var(--border)' }}><div className="grow s">Sale en 15 días</div><div className="amt">−{s.fmt(flow.outgoing)}</div></div>
-          {flow.incoming > 0 && <div className="row compact" style={{ borderBottom: '1px solid var(--border)' }}><div className="grow s">Entra en 15 días</div><div className="amt in">+{s.fmt(flow.incoming)}</div></div>}
-          {flow.items.length === 0 && <p className="muted">Nada programado en estos días.</p>}
-          {flow.items.slice(0, 8).map((i, idx) => (
-            <div key={idx} className="row compact">
-              <div className="date-col">{fmtShort(i.date)}</div>
-              <div className="grow"><div className="t">{i.name}</div></div>
-              <div className={'amt ' + (i.kind === 'in' ? 'in' : '')}>{i.kind === 'in' ? '+' : '−'}{s.fmt(i.amount)}</div>
+          {byCat.length === 0 && <p className="muted">Sin gastos registrados en este período.</p>}
+          {byCat.map((c) => (
+            <div key={c.id} className="budget-row">
+              <div className="line">
+                <span className="n" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Badge icon={c.icon} size={24} />{c.name}</span>
+                <span className="m">{s.fmt(c.spent, { compact: true })} · {Math.round(c.share * 100)} %</span>
+              </div>
+              <Meter ratio={c.share / (byCat[0]?.share || 1)} level="info" />
             </div>
           ))}
-          {flow.items.length > 8 && <p className="muted small" style={{ paddingTop: 6 }}>y {flow.items.length - 8} más</p>}
         </div>
       </Section>
 
-      <Section title="Presupuesto del período" right={<Link to="/ajustes/presupuestos" className="icon-btn" aria-label="Editar presupuesto"><Icon name="edit" size={18} /></Link>}>
+      <Section title="Presupuesto" right={<Link to="/ajustes/presupuestos" className="icon-btn" aria-label="Editar presupuesto"><Icon name="edit" size={18} /></Link>}>
         <div className="card">
           {visible.length === 0 && <p className="muted">Aún no has definido cuánto quieres gastar por categoría. Hazlo en Ajustes.</p>}
           {visible.map((b) => (
@@ -87,22 +88,6 @@ export function Resumen() {
         </div>
       </Section>
 
-      {cards.length > 0 && (
-        <Section title="Tarjetas" right={<Link to="/cuentas" className="icon-btn" aria-label="Ver cuentas"><Icon name="chevR" size={18} /></Link>}>
-          <div className="card">
-            {cards.map((c) => (
-              <div key={c.account.id} className="row">
-                <Badge icon="card" tone={c.level === 'late' ? 'over' : c.level === 'soon' ? 'warn' : 'ok'} />
-                <div className="grow">
-                  <div className="t">{c.account.name}</div>
-                  <div className="s">{c.statement ? (c.remaining > 0 ? `Falta pagar ${s.fmt(c.remaining)} · vence en ${c.daysLeft} días` : 'Corte pagado') : 'Sin estado de cuenta'}</div>
-                </div>
-                <span className={'pill ' + (c.level === 'late' ? 'over' : c.level === 'soon' ? 'warn' : 'ok')}>{c.level === 'late' ? 'Vencido' : c.level === 'soon' ? 'Pronto' : 'Al día'}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
     </>
   )
 }
