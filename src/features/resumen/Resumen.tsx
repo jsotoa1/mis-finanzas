@@ -1,13 +1,19 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { MovForm } from '../movimientos/MovForm'
+import { accountBalance } from '../../domain/calc'
 import { useStore } from '../../app/store'
 import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
 import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
 import { alertKey } from '../../lib/dismiss'
-import { Badge, Icon, Meter, Section } from '../../ui/components'
+import { Badge, Icon, IconButton, Meter, Section } from '../../ui/components'
 
 export function Resumen() {
   const s = useStore()
   const ws = s.ws!
+  const [abono, setAbono] = useState<{ id: string; name: string } | null>(null)
+  const money = s.accounts.filter((a) => a.type === 'cash' || a.type === 'bank')
+  const mask = (c: number) => (s.hideBalances ? '••••' : s.fmt(c, { compact: true }))
   const sum = summarize(s.transactions, s.period, s.accounts, s.categories)
   const budgets = budgetStatuses(s.categories, s.budgets, sum, s.period)
   const cards = s.accounts.filter((a) => a.type === 'credit_card').map((a) => statementStatus(a, s.statements, s.transactions))
@@ -37,19 +43,41 @@ export function Resumen() {
       {cards.length > 0 && (
         <Section title="Tarjetas de crédito" right={<Link to="/cuentas" className="icon-btn" aria-label="Ver cuentas"><Icon name="chevR" size={18} /></Link>}>
           <div className="card">
-            {cards.map((c) => (
-              <div key={c.account.id} className="row">
-                <Badge icon="card" tone={c.level === 'late' ? 'over' : c.level === 'soon' ? 'warn' : c.remaining > 0 ? 'accent' : 'ok'} />
-                <div className="grow">
-                  <div className="t">{c.account.name}</div>
-                  <div className="s">{c.statement ? (c.remaining > 0 ? `Vence el ${fmtShort(c.statement.due_date)}${c.daysLeft !== null && c.daysLeft >= 0 ? ` · en ${c.daysLeft} días` : ''}` : 'Corte pagado') : 'Sin corte registrado'}{c.newCharges > 0 ? ` · nuevas compras ${s.fmt(c.newCharges, { compact: true })}` : ''}</div>
+            {cards.map((c) => {
+              const partial = c.statement && c.paid > 0 && c.remaining > 0
+              const tone = c.level === 'late' ? 'over' : partial ? 'accent' : c.level === 'soon' ? 'warn' : c.remaining > 0 ? 'neutral' : 'ok'
+              return (
+                <div key={c.account.id} className="row">
+                  <Badge icon="card" tone={tone} />
+                  <div className="grow">
+                    <div className="t">{c.account.name}</div>
+                    <div className="s">
+                      {!c.statement ? 'Sin corte registrado' : c.remaining <= 0 ? 'Corte pagado' : `${partial ? `Abonado ${s.fmt(c.paid, { compact: true })} · ` : ''}vence el ${fmtShort(c.statement.due_date)}${c.daysLeft !== null && c.daysLeft >= 0 ? ` (${c.daysLeft} d)` : ''}`}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div className={'amt ' + (c.level === 'late' ? 'danger-text' : partial ? '' : c.remaining > 0 ? '' : 'in')}>{c.statement ? (c.remaining > 0 ? s.fmt(c.remaining) : 'Pagado') : '—'}</div>
+                    {c.statement && c.remaining > 0 && <button className="link-btn" style={{ width: 'auto', padding: '2px 0', fontSize: 13 }} onClick={() => setAbono({ id: c.account.id, name: c.account.name })}>Abonar</button>}
+                  </div>
                 </div>
-                <div className={'amt ' + (c.level === 'late' ? 'danger-text' : c.remaining > 0 ? '' : 'in')}>{c.statement ? (c.remaining > 0 ? s.fmt(c.remaining) : 'Pagado') : '—'}</div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </Section>
       )}
+
+      <Section title="Mi dinero" right={<IconButton icon={s.hideBalances ? 'eyeOff' : 'eye'} label={s.hideBalances ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={() => void s.toggleHideBalances()} />}>
+        <div className="card">
+          {money.map((a) => (
+            <div key={a.id} className="row compact">
+              <Badge icon={a.icon ?? (a.type === 'cash' ? 'cash' : 'bank')} size={28} />
+              <div className="grow"><div className="t">{a.name}</div>{!a.meta?.balance_from && <div className="s">Sin cuadrar</div>}</div>
+              <div className="amt">{mask(accountBalance(a, s.transactions))}</div>
+            </div>
+          ))}
+          <div className="row" style={{ borderBottom: 0 }}><div className="grow t">Total</div><div className="amt">{mask(money.reduce((t, a) => t + accountBalance(a, s.transactions), 0))}</div></div>
+        </div>
+      </Section>
 
       <Section title="Por pagar · próximos 15 días" right={<Link to="/ajustes/fijos" className="icon-btn" aria-label="Pagos fijos"><Icon name="calendar" size={18} /></Link>}>
         <div className="card">
@@ -105,6 +133,7 @@ export function Resumen() {
         </div>
       </Section>
 
+      {abono && <MovForm onClose={() => setAbono(null)} preset={{ uiKind: 'card_payment', to_account_id: abono.id, date: todayISO(), note: `Abono ${abono.name}` }} />}
     </>
   )
 }

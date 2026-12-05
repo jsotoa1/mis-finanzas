@@ -58,17 +58,17 @@ export function Cuentas() {
         })}
       </Section>
 
-      <Section title="Mi dinero" right={<IconButton icon="check" label="Empezar desde hoy" text onClick={() => setStart(true)} />}>
+      <Section title="Mi dinero" right={<span className="actions"><IconButton icon={s.hideBalances ? 'eyeOff' : 'eye'} label={s.hideBalances ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={() => void s.toggleHideBalances()} /><IconButton icon="check" label="Empezar desde hoy" text onClick={() => setStart(true)} /></span>}>
         {!others.some((a) => a.meta?.balance_from) && <div className="alert info" style={{ marginBottom: 8 }}><Icon name="bank" size={18} /><span className="grow">Pon lo que tienes hoy en cada cuenta para que los saldos sean reales.</span><button className="link-btn" style={{ width: 'auto', padding: 0 }} onClick={() => setStart(true)}>Empezar</button></div>}
         <div className="card">
           {others.map((a) => (
             <div key={a.id} className="row clickable" onClick={() => setDetail(a)}>
               <Badge icon={a.icon ?? ACCOUNT_ICON[a.type]} />
               <div className="grow"><div className="t">{a.name}</div><div className="s">{TYPE_LABEL[a.type]}</div></div>
-              <div className="amt">{s.fmt(accountBalance(a, s.transactions))}</div>
+              <div className="amt">{s.hideBalances ? '••••' : s.fmt(accountBalance(a, s.transactions))}</div>
             </div>
           ))}
-          <div className="row"><div className="grow s">Total disponible</div><div className="amt">{s.fmt(others.reduce((t, a) => t + accountBalance(a, s.transactions), 0))}</div></div>
+          <div className="row"><div className="grow s">Total disponible</div><div className="amt">{s.hideBalances ? '••••' : s.fmt(others.reduce((t, a) => t + accountBalance(a, s.transactions), 0))}</div></div>
         </div>
       </Section>
 
