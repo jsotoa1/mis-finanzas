@@ -77,9 +77,9 @@ Deno.serve(async (req) => {
   const status = category_id ? 'confirmed' : 'pending'
   const row = { workspace_id, kind, date, amount_cents, currency: 'GTQ', category_id, account_id, note, merchant, source, status, external_id, created_by: user_id, tags: [] as string[] }
 
-  // Duplicado reciente (Wallet a veces dispara dos veces): mismo monto, comercio y cuenta en los últimos 3 minutos
+  // Duplicado reciente (Wallet a veces dispara dos veces): mismo monto, comercio y cuenta en los últimos 45 segundos
   if (!external_id) {
-    const since = new Date(Date.now() - 3 * 60 * 1000).toISOString()
+    const since = new Date(Date.now() - 45 * 1000).toISOString()
     let dq = admin.from('transactions').select('id').eq('workspace_id', workspace_id).eq('amount_cents', amount_cents).eq('kind', kind).gte('created_at', since).is('deleted_at', null)
     if (merchant) dq = dq.eq('merchant', merchant)
     if (account_id) dq = dq.eq('account_id', account_id)
