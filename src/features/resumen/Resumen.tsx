@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useStore } from '../../app/store'
-import { budgetStatuses, buildAlerts, planStatus, statementStatus, summarize } from '../../domain/calc'
-import { fmtShort, shiftPeriod } from '../../lib/dates'
+import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
+import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
 import { alertKey } from '../../lib/dismiss'
 import { Badge, Icon, Meter, Section } from '../../ui/components'
 
@@ -15,6 +15,8 @@ export function Resumen() {
   const alerts = buildAlerts(budgets, cards, plans, (c) => s.fmt(c)).filter((a) => !s.dismissed[alertKey(a)])
   const totalBudget = budgets.reduce((a, b) => a + b.budget, 0)
   const visible = budgets.filter((b) => b.budget > 0 || b.spent > 0)
+  const porPagar = cashFlow(15, todayISO(), s.accounts, s.transactions, s.recurring, s.statements, s.plans).items.filter((i) => i.kind === 'out')
+  const totalPorPagar = porPagar.reduce((t, i) => t + i.amount, 0)
   const byCat = [...sum.byCategory.entries()].map(([id, spent]) => { const c = s.categories.find((x) => x.id === id); return { id, name: c?.name ?? 'Sin categoría', icon: c?.icon, spent, share: sum.expense ? spent / sum.expense : 0 } }).sort((a, b) => b.spent - a.spent)
 
   return (
@@ -48,6 +50,21 @@ export function Resumen() {
           </div>
         </Section>
       )}
+
+      <Section title="Por pagar · próximos 15 días" right={<Link to="/ajustes/fijos" className="icon-btn" aria-label="Pagos fijos"><Icon name="calendar" size={18} /></Link>}>
+        <div className="card">
+          {porPagar.length === 0 && <p className="muted">Nada pendiente en estos días.</p>}
+          {porPagar.map((i, idx) => (
+            <div key={idx} className="row compact">
+              <div className="date-col">{fmtShort(i.date)}</div>
+              <Badge icon={i.source === 'statement' ? 'card' : i.source === 'plan' ? 'receipt' : 'calendar'} size={28} tone={i.date === todayISO() ? 'warn' : 'neutral'} />
+              <div className="grow"><div className="t">{i.name}</div></div>
+              <div className="amt">{s.fmt(i.amount)}</div>
+            </div>
+          ))}
+          {porPagar.length > 0 && <div className="row" style={{ borderBottom: 0 }}><div className="grow t">Total</div><div className="amt">{s.fmt(totalPorPagar)}</div></div>}
+        </div>
+      </Section>
 
       <Section title={`Gastos de ${s.period.label.toLowerCase()}`} right={<Link to="/movimientos" className="icon-btn" aria-label="Ver movimientos"><Icon name="chevR" size={18} /></Link>}>
         <div className="tiles">
