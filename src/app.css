@@ -241,3 +241,7 @@ a { color: inherit; text-decoration: none; }
 :root { --next: #7c5cd6; --next-bg: #efe9fb; }
 .badge.tone-next { background: var(--next-bg); color: var(--next); }
 .amt.next { color: var(--next); }
+
+.card-block { border-bottom: 1px solid var(--border); padding: 4px 0; }
+.card-block:last-child { border-bottom: 0; }
+.next-row { padding: 2px 0 8px 46px !important; border-bottom: 0 !important; }

@@ -51,7 +51,8 @@ export function Resumen() {
               const partial = c.statement && c.paid > 0 && c.remaining > 0
               const tone = c.level === 'late' ? 'over' : partial ? 'accent' : c.level === 'soon' ? 'warn' : c.remaining > 0 ? 'neutral' : 'ok'
               return (
-                <div key={c.account.id} className="row">
+                <div key={c.account.id} className="card-block">
+                <div className="row" style={{ borderBottom: 0, paddingBottom: 4 }}>
                   <Badge icon="card" tone={tone} />
                   <div className="grow">
                     <div className="t">{c.account.name}</div>
@@ -64,26 +65,12 @@ export function Resumen() {
                     {c.statement && c.remaining > 0 && <button className="link-btn" style={{ width: 'auto', padding: '2px 0', fontSize: 13 }} onClick={() => setAbono({ id: c.account.id, name: c.account.name })}>Abonar</button>}
                   </div>
                 </div>
-              )
-            })}
-          </div>
-        </Section>
-      )}
-
-      {cards.length > 0 && (
-        <Section title="Hacia el próximo corte">
-          <div className="card">
-            {cards.map((c) => {
-              const nc = nextCut(c.account)
-              return (
-                <div key={c.account.id} className="row clickable" onClick={() => setNextDetail(c.account.id)}>
-                  <Badge icon="cart" tone="next" />
-                  <div className="grow">
-                    <div className="t">{c.account.name}</div>
-                    <div className="s">{c.statement ? `Compras desde el corte del ${fmtShort(c.statement.cut_date)}` : 'Compras recientes'}{nc ? ` · cierra el ${fmtShort(nc)} (${daysTo(nc)} d)` : ''}</div>
-                  </div>
-                  <div className="amt next">{s.fmt(c.newCharges)}</div>
-                  <Icon name="chevR" size={16} />
+                <div className="row compact clickable next-row" onClick={() => setNextDetail(c.account.id)}>
+                  <Badge icon="cart" tone="next" size={24} />
+                  <div className="grow"><div className="s" style={{ color: 'var(--next)' }}>Próximo corte{nextCut(c.account) ? ` · cierra el ${fmtShort(nextCut(c.account)!)} (${daysTo(nextCut(c.account)!)} d)` : ''}</div></div>
+                  <div className="amt next" style={{ fontSize: 14 }}>{s.fmt(c.newCharges)}</div>
+                  <Icon name="chevR" size={14} />
+                </div>
                 </div>
               )
             })}
