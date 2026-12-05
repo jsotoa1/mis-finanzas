@@ -237,3 +237,7 @@ a { color: inherit; text-decoration: none; }
 .bell-badge { position: absolute; top: 0; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 700; color: #fff; display: grid; place-items: center; background: var(--info); }
 .bell-badge.warn { background: var(--warn); } .bell-badge.danger { background: var(--over); }
 .topbar .period-nav { margin-left: 0; }
+
+:root { --next: #7c5cd6; --next-bg: #efe9fb; }
+.badge.tone-next { background: var(--next-bg); color: var(--next); }
+.amt.next { color: var(--next); }

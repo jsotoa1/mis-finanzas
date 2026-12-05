@@ -154,7 +154,7 @@ export function IconButton({ icon, label, onClick, primary, danger, text }: { ic
 export const ICON_CHOICES = ['home','receipt','cart','burger','gas','car','bus','health','pill','wifi','phone','tools','toy','briefcase','wallet','tag','shield','store','barbell','cash','bank','card','coffee','paw','plane','music','shirt','heart','bolt','drop','school','book','gift','sparkle','piggy','chart2','user','dots'] as const
 
 /** Icono redondo para categorías y cuentas. */
-export function Badge({ icon, tone = 'neutral', size = 36 }: { icon?: string | null; tone?: 'neutral' | 'accent' | 'ok' | 'warn' | 'over'; size?: number }) {
+export function Badge({ icon, tone = 'neutral', size = 36 }: { icon?: string | null; tone?: 'neutral' | 'accent' | 'ok' | 'warn' | 'over' | 'next'; size?: number }) {
   return (
     <span className={'badge tone-' + tone} style={{ width: size, height: size }} aria-hidden="true">
       <Icon name={icon && paths[icon] ? icon : 'dots'} size={Math.round(size * 0.55)} />

@@ -6,12 +6,16 @@ import { useStore } from '../../app/store'
 import { budgetStatuses, buildAlerts, cashFlow, planStatus, statementStatus, summarize } from '../../domain/calc'
 import { fmtShort, shiftPeriod, todayISO } from '../../lib/dates'
 import { alertKey } from '../../lib/dismiss'
-import { Badge, Icon, IconButton, Meter, Section } from '../../ui/components'
+import { Badge, Icon, IconButton, Meter, Section, Sheet } from '../../ui/components'
+import { fmtDayNum } from '../../lib/dates'
 
 export function Resumen() {
   const s = useStore()
   const ws = s.ws!
   const [abono, setAbono] = useState<{ id: string; name: string } | null>(null)
+  const [nextDetail, setNextDetail] = useState<string | null>(null)
+  const nextCut = (a: typeof s.accounts[number]) => { const day = Number(a.meta?.cut_day ?? 0); if (!day) return null; const t = new Date(); let d = new Date(t.getFullYear(), t.getMonth(), day); if (d <= t) d = new Date(t.getFullYear(), t.getMonth() + 1, day); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const daysTo = (iso: string) => Math.round((new Date(iso + 'T00:00:00').getTime() - new Date(new Date().toDateString()).getTime()) / 86400000)
   const money = s.accounts.filter((a) => a.type === 'cash' || a.type === 'bank')
   const mask = (c: number) => (s.hideBalances ? '••••' : s.fmt(c, { compact: true }))
   const sum = summarize(s.transactions, s.period, s.accounts, s.categories)
@@ -59,6 +63,27 @@ export function Resumen() {
                     <div className={'amt ' + (c.level === 'late' ? 'danger-text' : partial ? '' : c.remaining > 0 ? '' : 'in')}>{c.statement ? (c.remaining > 0 ? s.fmt(c.remaining) : 'Pagado') : '—'}</div>
                     {c.statement && c.remaining > 0 && <button className="link-btn" style={{ width: 'auto', padding: '2px 0', fontSize: 13 }} onClick={() => setAbono({ id: c.account.id, name: c.account.name })}>Abonar</button>}
                   </div>
+                </div>
+              )
+            })}
+          </div>
+        </Section>
+      )}
+
+      {cards.length > 0 && (
+        <Section title="Hacia el próximo corte">
+          <div className="card">
+            {cards.map((c) => {
+              const nc = nextCut(c.account)
+              return (
+                <div key={c.account.id} className="row clickable" onClick={() => setNextDetail(c.account.id)}>
+                  <Badge icon="cart" tone="next" />
+                  <div className="grow">
+                    <div className="t">{c.account.name}</div>
+                    <div className="s">{c.statement ? `Compras desde el corte del ${fmtShort(c.statement.cut_date)}` : 'Compras recientes'}{nc ? ` · cierra el ${fmtShort(nc)} (${daysTo(nc)} d)` : ''}</div>
+                  </div>
+                  <div className="amt next">{s.fmt(c.newCharges)}</div>
+                  <Icon name="chevR" size={16} />
                 </div>
               )
             })}
@@ -133,6 +158,23 @@ export function Resumen() {
         </div>
       </Section>
 
+      {nextDetail && (() => {
+        const c = cards.find((x) => x.account.id === nextDetail)!
+        const list = s.transactions.filter((t) => t.kind === 'expense' && t.account_id === c.account.id && (!c.statement || t.date > c.statement.cut_date))
+        return (
+          <Sheet title={`${c.account.name} · próximo corte`} onClose={() => setNextDetail(null)}>
+            <div className="tiles"><div className="tile wide"><div className="k">Llevas comprado</div><div className="v" style={{ color: 'var(--next)' }}>{s.fmt(c.newCharges)}</div><div className="muted">{c.statement ? `Desde el corte del ${fmtShort(c.statement.cut_date)}` : ''}{nextCut(c.account) ? ` · cierra el ${fmtShort(nextCut(c.account)!)}` : ''}</div></div></div>
+            {list.length === 0 && <p className="muted">Sin compras nuevas.</p>}
+            {list.map((t) => (
+              <div key={t.id} className="row compact">
+                <div className="date-col">{fmtDayNum(t.date)}</div>
+                <div className="grow"><div className="t">{t.note || s.categories.find((x) => x.id === t.category_id)?.name || 'Gasto'}</div></div>
+                <div className="amt">{s.fmt(t.amount_cents)}</div>
+              </div>
+            ))}
+          </Sheet>
+        )
+      })()}
       {abono && <MovForm onClose={() => setAbono(null)} preset={{ uiKind: 'card_payment', to_account_id: abono.id, date: todayISO(), note: `Abono ${abono.name}` }} />}
     </>
   )
