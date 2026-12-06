@@ -35,7 +35,7 @@ export function Resumen() {
   return (
     <>
       <div className="topbar">
-        <h1>{ws.name}</h1>
+        <h1>Resumen</h1>
         <Link to="/avisos" className="icon-btn bell" aria-label={`${alerts.length} avisos`}>
           <Icon name="bell" size={22} />
           {alerts.length > 0 && <span className={'bell-badge ' + (alerts.some((a) => a.level === 'danger') ? 'danger' : alerts.some((a) => a.level === 'warn') ? 'warn' : 'info')}>{alerts.length}</span>}

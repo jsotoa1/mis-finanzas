@@ -160,7 +160,7 @@ export function Panel() {
           <div className="panel-minis">
             {tiles.map((t, i) => (
               <button key={t.id} className={'pmini' + (i === active ? ' on' : '')} onClick={() => focus(i)} aria-label={t.title}>
-                <Ring ratio={t.ratio} size={42} stroke={4} color={t.color}><Icon name={t.icon} size={16} /></Ring>
+                <Ring ratio={t.ratio} size={38} stroke={4} color={t.color}><Icon name={t.icon} size={15} /></Ring>
                 <span>{t.title.split(' ')[0]}</span>
               </button>
             ))}
