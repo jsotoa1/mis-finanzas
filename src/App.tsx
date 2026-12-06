@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useStore } from './app/store'
-import { Resumen } from './features/resumen/Resumen'
-import { Movimientos } from './features/movimientos/Movimientos'
+import { Panel } from './features/panel/Panel'
+import { Finanzas } from './features/finanzas/Finanzas'
+import { Habitos } from './features/habitos/Habitos'
+import { Comida } from './features/comida/Comida'
+import { Estudio } from './features/estudio/Estudio'
 import { MovForm } from './features/movimientos/MovForm'
-import { Cuentas } from './features/cuentas/Cuentas'
-import { Deudas } from './features/deudas/Deudas'
 import { Ajustes } from './features/ajustes/Ajustes'
 import { Avisos } from './features/avisos/Avisos'
 import { Icon, Logo } from './ui/components'
@@ -14,11 +15,11 @@ import { SetPasswordScreen } from './features/auth/SetPassword'
 import { cloudEnabled, authLinkType } from './lib/supabase'
 
 const tabs = [
-  { to: '/', label: 'Resumen', icon: 'chart' },
-  { to: '/movimientos', label: 'Movimientos', icon: 'list' },
-  { to: '/cuentas', label: 'Cuentas', icon: 'card' },
-  { to: '/deudas', label: 'Patrimonio', icon: 'bank' },
-  { to: '/ajustes', label: 'Ajustes', icon: 'settings' },
+  { to: '/', label: 'Panel', icon: 'dashboard' },
+  { to: '/finanzas', label: 'Finanzas', icon: 'wallet' },
+  { to: '/habitos', label: 'Hábitos', icon: 'checkbox' },
+  { to: '/comida', label: 'Comida', icon: 'kitchen' },
+  { to: '/estudio', label: 'Estudio', icon: 'book' },
 ] as const
 
 export default function App() {
@@ -30,17 +31,22 @@ export default function App() {
   if (cloudEnabled && auth !== 'signed_in') return <AuthScreen />
   if (cloudEnabled && needsPassword) return <SetPasswordScreen onDone={() => setNeedsPassword(false)} />
   if (!ready || !ws) return <div className="splash"><Logo size={88} /></div>
-  const showFab = loc.pathname === '/' || loc.pathname.startsWith('/movimientos')
+  const showFab = loc.pathname === '/finanzas' || loc.pathname.startsWith('/finanzas/movimientos')
+  const isPanel = loc.pathname === '/'
   return (
     <div className="app">
-      <main className="main">
+      <main className={'main' + (isPanel ? ' wide' : '')}>
         <Routes>
-          <Route path="/" element={<Resumen />} />
-          <Route path="/movimientos" element={<Movimientos />} />
-          <Route path="/cuentas" element={<Cuentas />} />
-          <Route path="/deudas" element={<Deudas />} />
+          <Route path="/" element={<Panel />} />
+          <Route path="/finanzas/*" element={<Finanzas />} />
+          <Route path="/habitos" element={<Habitos />} />
+          <Route path="/comida" element={<Comida />} />
+          <Route path="/estudio" element={<Estudio />} />
           <Route path="/ajustes/*" element={<Ajustes />} />
           <Route path="/avisos" element={<Avisos />} />
+          <Route path="/movimientos" element={<Navigate to="/finanzas/movimientos" replace />} />
+          <Route path="/cuentas" element={<Navigate to="/finanzas/cuentas" replace />} />
+          <Route path="/deudas" element={<Navigate to="/finanzas/patrimonio" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

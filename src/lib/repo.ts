@@ -1,6 +1,6 @@
 import { db, uuid, kvGet, kvSet } from './db'
 import { refreshPending } from './sync'
-import type { SyncTable, Workspace } from '../domain/types'
+import { SYNC_TABLES, type SyncTable, type Workspace } from '../domain/types'
 
 // Repositorio: toda escritura pasa por aquí.
 // 1) guarda en la caché local (la UI reacciona al instante)
@@ -60,7 +60,7 @@ export async function createLocalWorkspace(name = 'Mi espacio'): Promise<Workspa
 }
 
 export async function exportWorkspace(wsId: string): Promise<string> {
-  const tables: SyncTable[] = ['categories', 'accounts', 'transactions', 'budgets', 'statements', 'payment_plans', 'goals', 'recurring_rules', 'reminder_rules', 'valuations', 'projects']
+  const tables: SyncTable[] = [...SYNC_TABLES]
   const out: Record<string, unknown> = { version: 1, exported_at: new Date().toISOString(), workspace: await db.workspaces.get(wsId) }
   for (const t of tables) out[t] = await (db[t] as unknown as { where: (k: string) => { equals: (v: string) => { toArray: () => Promise<unknown[]> } } }).where('workspace_id').equals(wsId).toArray()
   return JSON.stringify(out, null, 1)
@@ -68,7 +68,7 @@ export async function exportWorkspace(wsId: string): Promise<string> {
 
 export async function importWorkspace(json: string, wsId: string) {
   const data = JSON.parse(json) as Record<string, Row[]>
-  const tables: SyncTable[] = ['categories', 'accounts', 'transactions', 'budgets', 'statements', 'payment_plans', 'goals', 'recurring_rules', 'reminder_rules', 'valuations', 'projects']
+  const tables: SyncTable[] = [...SYNC_TABLES]
   for (const t of tables) {
     for (const r of data[t] ?? []) await upsert(t, { ...r, workspace_id: wsId } as never)
   }

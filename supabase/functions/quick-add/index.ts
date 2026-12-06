@@ -22,6 +22,29 @@ async function sha256(s: string) {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim()
+
+async function markHabit(workspace_id: string, user_id: string, body: Record<string, unknown>) {
+  const name = norm(String(body.habit))
+  const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10)
+  const { data: habits } = await admin.from('habits').select('id,name,aliases,kind,target,study_topic_id').eq('workspace_id', workspace_id).is('deleted_at', null).eq('archived', false)
+  const h = habits?.find((x) => norm(x.name) === name)
+    ?? habits?.find((x) => ((x.aliases as string[]) ?? []).some((a) => norm(a) === name))
+    ?? habits?.find((x) => name.includes(norm(x.name)) || ((x.aliases as string[]) ?? []).some((a) => name.includes(norm(a))))
+  if (!h) return json(404, { ok: false, message: `No encontré el hábito "${body.habit}". Tienes: ${(habits ?? []).map((x) => x.name).join(', ')}` })
+  const value = Math.max(1, Number(body.value) || Number(h.target) || 1)
+  if (h.study_topic_id) {
+    const { error } = await admin.from('study_sessions').insert({ workspace_id, topic_id: h.study_topic_id, date, minutes: value, source: 'shortcut', created_by: user_id })
+    if (error) return json(500, { error: error.message })
+    return json(200, { ok: true, message: `${h.name}: ${value} min anotados.` })
+  }
+  const { data: existing } = await admin.from('habit_logs').select('id').eq('habit_id', h.id).eq('date', date).is('deleted_at', null).limit(1)
+  if (existing && existing.length) return json(200, { ok: true, status: 'duplicate', message: `${h.name} ya estaba marcado hoy.` })
+  const { error } = await admin.from('habit_logs').insert({ workspace_id, habit_id: h.id, date, value, source: 'shortcut', created_by: user_id })
+  if (error) return json(500, { error: error.message })
+  return json(200, { ok: true, message: `${h.name}: hecho.` })
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json(405, { error: 'Usa POST' })
   const key = req.headers.get('x-api-key') ?? ''
@@ -33,6 +56,9 @@ Deno.serve(async (req) => {
 
   let body: Record<string, unknown>
   try { body = await req.json() } catch { return json(400, { error: 'JSON inválido' }) }
+
+  // Hábito hecho: { "habit": "gym", "date"?: "2026-12-05", "value"?: 30 }
+  if (typeof body.habit === 'string' && body.habit.trim()) return markHabit(workspace_id, user_id, body)
 
   const amount = Number(String(body.amount ?? '').replace(/[^\d.,-]/g, '').replace(',', '.'))
   if (!Number.isFinite(amount) || amount <= 0) return json(400, { error: 'amount debe ser mayor que 0' })
@@ -50,7 +76,6 @@ Deno.serve(async (req) => {
     admin.from('accounts').select('id,name,type,meta').eq('workspace_id', workspace_id).is('deleted_at', null),
     admin.from('merchant_rules').select('pattern,category_id,account_id').eq('workspace_id', workspace_id).is('deleted_at', null),
   ])
-  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   const findCat = (name?: unknown) => typeof name === 'string' ? cats?.find((c) => norm(c.name) === norm(name) && c.kind === kind) : undefined
   // Cuenta por nombre o por alias (p. ej. el nombre con que Wallet reporta la tarjeta)
   const findAcc = (name?: unknown) => {

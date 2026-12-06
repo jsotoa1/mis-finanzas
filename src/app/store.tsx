@@ -6,7 +6,7 @@ import { startAutoSync, syncNow } from '../lib/sync'
 import { supabase, cloudEnabled } from '../lib/supabase'
 import { formatMoney } from '../lib/money'
 import { periodFor, type Period } from '../lib/dates'
-import type { Account, Budget, Category, Goal, PaymentPlan, Project, RecurringRule, Statement, Transaction, Valuation, Workspace } from '../domain/types'
+import type { Account, Budget, Category, Goal, Habit, HabitLog, Meal, PaymentPlan, Project, RecurringRule, ShoppingItem, Statement, StudySession, StudyTopic, Transaction, Valuation, Workspace } from '../domain/types'
 import { notDeleted } from '../domain/calc'
 
 export type AuthState = 'loading' | 'anonymous' | 'signed_in'
@@ -27,6 +27,12 @@ interface Store {
   valuations: Valuation[]
   projects: Project[]
   recurring: RecurringRule[]
+  habits: Habit[]
+  habitLogs: HabitLog[]
+  meals: Meal[]
+  shopping: ShoppingItem[]
+  topics: StudyTopic[]
+  sessions: StudySession[]
   dismissed: Record<string, string>
   refreshDismissed: () => Promise<void>
   hideBalances: boolean
@@ -147,6 +153,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const valuations = useLiveQuery(() => (wsId ? db.valuations.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
   const projects = useLiveQuery(() => (wsId ? db.projects.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
   const recurring = useLiveQuery(() => (wsId ? db.recurring_rules.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const habits = useLiveQuery(() => (wsId ? db.habits.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const habitLogs = useLiveQuery(() => (wsId ? db.habit_logs.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const meals = useLiveQuery(() => (wsId ? db.meals.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const shopping = useLiveQuery(() => (wsId ? db.shopping_items.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const topics = useLiveQuery(() => (wsId ? db.study_topics.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
+  const sessions = useLiveQuery(() => (wsId ? db.study_sessions.where('workspace_id').equals(wsId).toArray() : []), [wsId]) ?? []
 
   const wsCfg = ws ?? { period_mode: 'month' as const, period_start_day: 1 }
   const [period, setPeriod] = useState<Period>(() => periodFor(new Date(), { period_mode: 'month', period_start_day: 1 }))
@@ -164,12 +176,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     valuations: valuations.filter(notDeleted),
     projects: projects.filter(notDeleted).filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name)),
     recurring: recurring.filter(notDeleted),
+    habits: habits.filter(notDeleted).filter((h) => !h.archived).sort((a, b) => a.sort - b.sort || (a.time ?? '99').localeCompare(b.time ?? '99')),
+    habitLogs: habitLogs.filter(notDeleted),
+    meals: meals.filter(notDeleted),
+    shopping: shopping.filter(notDeleted).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)),
+    topics: topics.filter(notDeleted).filter((t) => !t.archived).sort((a, b) => a.sort - b.sort),
+    sessions: sessions.filter(notDeleted),
     dismissed, refreshDismissed, hideBalances, toggleHideBalances,
     period, setPeriod,
     fmt: (c, o) => formatMoney(c, ws?.currency ?? 'GTQ', ws?.locale ?? 'es-GT', o),
     switchWorkspace: async (id) => { await setCurrentWorkspaceId(id); setWsId(id) },
     useLocal, signOut,
-  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, recurring, dismissed, refreshDismissed, hideBalances, toggleHideBalances, period, useLocal, signOut])
+  }), [ready, auth, localMode, ws, user, categories, accounts, transactions, budgets, statements, plans, goals, valuations, projects, recurring, habits, habitLogs, meals, shopping, topics, sessions, dismissed, refreshDismissed, hideBalances, toggleHideBalances, period, useLocal, signOut])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

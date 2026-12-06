@@ -18,7 +18,7 @@ self.addEventListener('push', (event) => {
   let payload: { title?: string; body?: string; data?: { to?: string } } = {}
   try { payload = event.data?.json() ?? {} } catch { payload = { body: event.data?.text() } }
   event.waitUntil(
-    self.registration.showNotification(payload.title ?? 'Mis Finanzas', {
+    self.registration.showNotification(payload.title ?? 'Mi Panel', {
       body: payload.body ?? '',
       icon: base + 'pwa-192.png',
       badge: base + 'pwa-192.png',

@@ -38,7 +38,7 @@ export function AuthScreen() {
     <div className="login">
       <header className="login-hero">
         <div className="login-mark"><Logo size={84} /></div>
-        <div className="login-brand">Mis Finanzas</div>
+        <div className="login-brand">Mi Panel</div>
       </header>
 
       <section className="login-panel">

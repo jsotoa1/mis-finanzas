@@ -45,7 +45,7 @@ function Menu() {
   ]
   return (
     <>
-      <div className="topbar"><h1>Ajustes</h1></div>
+      <div className="topbar"><Link to="/" className="icon-btn back" aria-label="Volver"><Icon name="chevL" /></Link><h1>Ajustes</h1></div>
       <div className="card">
         {items.map((i) => (
           <Link key={i.to} to={i.to} className="row">
@@ -158,9 +158,10 @@ function Espacio() {
   const [currency, setCurrency] = useState(ws.currency)
   const [mode, setMode] = useState<'month' | 'cycle'>(ws.period_mode)
   const [day, setDay] = useState(String(ws.period_start_day))
+  const [rotate, setRotate] = useState(String((ws.settings as Record<string, unknown>).panel_rotate_s ?? 5))
   const [saved, setSaved] = useState(false)
   const save = async () => {
-    await updateWorkspace({ ...ws, name: name.trim() || ws.name, currency, period_mode: mode, period_start_day: Math.min(28, Math.max(1, Number(day) || 1)) })
+    await updateWorkspace({ ...ws, name: name.trim() || ws.name, currency, period_mode: mode, period_start_day: Math.min(28, Math.max(1, Number(day) || 1)), settings: { ...ws.settings, panel_rotate_s: Number(rotate) } })
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   }
   return (
@@ -171,6 +172,7 @@ function Espacio() {
         <Picker label="Moneda" value={currency} options={[{ id: 'GTQ', label: 'Quetzal (GTQ)', icon: 'cash' }, { id: 'USD', label: 'Dólar (USD)', icon: 'cash' }, { id: 'MXN', label: 'Peso mexicano (MXN)', icon: 'cash' }, { id: 'EUR', label: 'Euro (EUR)', icon: 'cash' }]} onChange={setCurrency} />
         <Picker label="Período" value={mode} options={[{ id: 'month', label: 'Mes calendario', icon: 'calendar', hint: 'Del 1 al último día del mes' }, { id: 'cycle', label: 'Ciclo personalizado', icon: 'refresh', hint: 'Empieza el día que tú elijas' }]} onChange={(v) => setMode(v as 'month' | 'cycle')} />
         {mode === 'cycle' && <Field label="Día en que inicia el ciclo"><input className="input" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} /></Field>}
+        <Picker label="Panel: cambio" value={rotate} options={[{ id: '3', label: 'Cada 3 segundos', icon: 'repeat' }, { id: '5', label: 'Cada 5 segundos', icon: 'repeat' }, { id: '8', label: 'Cada 8 segundos', icon: 'repeat' }, { id: '15', label: 'Cada 15 segundos', icon: 'repeat' }, { id: '0', label: 'Quieto (sin rotar)', icon: 'pause' }]} onChange={setRotate} />
         <button className="btn primary block mt" onClick={save}>{saved ? 'Guardado' : 'Guardar'}</button>
       </div>
     </>

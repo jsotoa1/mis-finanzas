@@ -177,6 +177,64 @@ export interface ReminderRule extends Base {
   active: boolean
 }
 
+// ---- Módulos: Hábitos, Comida, Estudio ----
+export type HabitKind = 'check' | 'count' | 'minutes'
+export interface Habit extends Base {
+  name: string
+  icon?: string | null
+  color?: string | null
+  kind: HabitKind
+  target: number
+  days: number[] // 0 = domingo … 6 = sábado
+  time?: string | null // 'HH:MM'
+  remind: boolean
+  featured: boolean
+  study_topic_id?: UUID | null
+  aliases: string[]
+  note?: string | null
+  sort: number
+  archived: boolean
+}
+export interface HabitLog extends Base {
+  habit_id: UUID
+  date: ISODate
+  value: number
+  note?: string | null
+  source: string
+  created_by?: string | null
+}
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+export interface Meal extends Base {
+  date: ISODate
+  slot: MealSlot
+  name: string
+  note?: string | null
+  ready: boolean
+}
+export interface ShoppingItem extends Base {
+  name: string
+  qty?: string | null
+  checked: boolean
+  sort: number
+}
+export interface StudyTopic extends Base {
+  name: string
+  icon?: string | null
+  color?: string | null
+  goal_minutes_week: number
+  note?: string | null
+  sort: number
+  archived: boolean
+}
+export interface StudySession extends Base {
+  topic_id: UUID
+  date: ISODate
+  minutes: number
+  note?: string | null
+  source: string
+  created_by?: string | null
+}
+
 // Nombres de tabla sincronizables (mismo nombre en Dexie y en Postgres)
 export const SYNC_TABLES = [
   'categories',
@@ -190,6 +248,12 @@ export const SYNC_TABLES = [
   'reminder_rules',
   'valuations',
   'projects',
+  'study_topics',
+  'study_sessions',
+  'habits',
+  'habit_logs',
+  'meals',
+  'shopping_items',
 ] as const
 export type SyncTable = (typeof SYNC_TABLES)[number]
 

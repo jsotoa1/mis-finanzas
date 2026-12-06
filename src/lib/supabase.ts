@@ -9,7 +9,9 @@ export const authLinkType: string | null = (() => {
   try { return new URLSearchParams(location.hash.replace(/^#\/?/, '')).get('type') } catch { return null }
 })()
 
-export const cloudEnabled = Boolean(url && anon)
+// Solo en desarrollo: ?demo en localhost abre la app en modo local (sin cuenta) para revisar pantallas.
+const demo = import.meta.env.DEV && location.hostname === 'localhost' && new URLSearchParams(location.search).has('demo')
+export const cloudEnabled = Boolean(url && anon) && !demo
 
 export const supabase: SupabaseClient | null = cloudEnabled
   ? createClient(url!, anon!, { auth: { persistSession: true, autoRefreshToken: true } })

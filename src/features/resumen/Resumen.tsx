@@ -48,7 +48,7 @@ export function Resumen() {
       </div>
 
       {cards.length > 0 && (
-        <Section title="Tarjetas de crédito" right={<Link to="/cuentas" className="icon-btn" aria-label="Ver cuentas"><Icon name="chevR" size={18} /></Link>}>
+        <Section title="Tarjetas de crédito" right={<Link to="/finanzas/cuentas" className="icon-btn" aria-label="Ver cuentas"><Icon name="chevR" size={18} /></Link>}>
           <div className="card">
             {cards.map((c) => {
               const partial = c.statement && c.paid > 0 && c.remaining > 0
@@ -109,7 +109,7 @@ export function Resumen() {
         </div>
       </Section>
 
-      <Section title={`Gastos de ${s.period.label.toLowerCase()}`} right={<Link to="/movimientos" className="icon-btn" aria-label="Ver movimientos"><Icon name="chevR" size={18} /></Link>}>
+      <Section title={`Gastos de ${s.period.label.toLowerCase()}`} right={<Link to="/finanzas/movimientos" className="icon-btn" aria-label="Ver movimientos"><Icon name="chevR" size={18} /></Link>}>
         <div className="tiles">
           <div className="tile"><div className="k"><Icon name="cart" size={14} />Gastado</div><div className="v">{s.fmt(sum.expense, { compact: true })}</div></div>
           <div className="tile"><div className="k"><Icon name="wallet" size={14} />Ingresos</div><div className="v">{s.fmt(sum.income, { compact: true })}</div></div>

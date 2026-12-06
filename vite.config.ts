@@ -21,9 +21,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png', 'favicon.png'],
       manifest: {
-        name: 'Mis Finanzas',
-        short_name: 'Mis Finanzas',
-        description: 'Gastos, tarjetas, deudas, metas y proyectos en un solo lugar.',
+        name: 'Mi Panel',
+        short_name: 'Mi Panel',
+        description: 'Finanzas, hábitos, comida y estudio en un solo panel.',
         lang: 'es',
         start_url: base,
         scope: base,

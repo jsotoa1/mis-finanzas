@@ -60,6 +60,20 @@ const paths: Record<string, string> = {
   eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 12m-3 0a3 3 0 106 0 3 3 0 10-6 0',
   eyeOff: 'M3 3l18 18M10.6 10.6A3 3 0 0013.4 13.4M9.9 5.1A10 10 0 0112 5c6.5 0 10 7 10 7a17 17 0 01-3.2 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7a9.7 9.7 0 004.6-1.1',
   arrowR: 'M5 12h14M13 6l6 6-6 6',
+  dashboard: 'M4 4h6v8H4zM14 4h6v4h-6zM14 12h6v8h-6zM4 16h6v4H4z',
+  checkbox: 'M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM9 12l2 2 4-4',
+  square: 'M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2z',
+  kitchen: 'M3 11h18c0 4-3 8-9 8s-9-4-9-8zM8 8c0-1 1-1 1-2s-1-1-1-2M12 8c0-1 1-1 1-2s-1-1-1-2M16 8c0-1 1-1 1-2s-1-1-1-2',
+  clock: 'M12 12m-9 0a9 9 0 1018 0 9 9 0 10-18 0M12 7v5l3 2',
+  flame: 'M12 3c1 3 5 5 5 10a5 5 0 01-10 0c0-2 1-3.5 1.5-4 .5 1.5 1.5 2.5 2.5 2.5 0-3-1-5 1-8.5z',
+  repeat: 'M17 2l4 4-4 4M3 11V9a4 4 0 014-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 01-4 4H3',
+  pause: 'M8 5v14M16 5v14',
+  play: 'M7 4l12 8-12 8z',
+  minus: 'M5 12h14',
+  chevD: 'M6 9l6 6 6-6',
+  timer: 'M12 13m-7 0a7 7 0 1014 0 7 7 0 10-14 0M12 10v3l2 2M10 2h4M12 2v4',
+  salad: 'M4 13h16l-1 5a2 2 0 01-2 2H7a2 2 0 01-2-2zM7 13c0-3 2-6 5-6s5 3 5 6M12 7V4',
+  apple: 'M12 7c-3-2-7 0-7 5s3 9 5 9 2-1 2-1 0 1 2 1 5-4 5-9-4-7-7-5zM12 7c0-2 1-3 3-4',
 }
 
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -151,7 +165,7 @@ export function IconButton({ icon, label, onClick, primary, danger, text }: { ic
   )
 }
 
-export const ICON_CHOICES = ['home','receipt','cart','burger','gas','car','bus','health','pill','wifi','phone','tools','toy','briefcase','wallet','tag','shield','store','barbell','cash','bank','card','coffee','paw','plane','music','shirt','heart','bolt','drop','school','book','gift','sparkle','piggy','chart2','user','dots'] as const
+export const ICON_CHOICES = ['home','receipt','cart','burger','gas','car','bus','health','pill','wifi','phone','tools','toy','briefcase','wallet','tag','shield','store','barbell','cash','bank','card','coffee','paw','plane','music','shirt','heart','bolt','drop','school','book','gift','sparkle','piggy','chart2','user','dots','checkbox','kitchen','salad','apple','clock','flame','timer','repeat'] as const
 
 /** Icono redondo para categorías y cuentas. */
 export function Badge({ icon, tone = 'neutral', size = 36 }: { icon?: string | null; tone?: 'neutral' | 'accent' | 'ok' | 'warn' | 'over' | 'next'; size?: number }) {
